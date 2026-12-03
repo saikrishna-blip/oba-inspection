@@ -26,7 +26,7 @@ var MODULES        = ["bomverify","fai","sampling","reports","createbatch","mode
 var DEFAULT_ACCESS = ["bomverify","fai","sampling"];
 // Actions any signed-in user may call (reading, own password)
 // Actions that only read; every other successful action clears the cache
-var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getBomVerification","getBomDraft",
+var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","getBomVerification","getBomDraft",
                     "getLotUnits","checkSerial","getFaiSpec","getFai","listUsers","scanDuplicates","searchRecords","qListAll","qLogFor","qAnalytics"];
 var ALWAYS_ACTIONS = ["qListAll","qLogFor","qAnalytics","bootstrap","modelInsights","logout","whoami","getBatches","getModels","getBomList","getBomVerification","getLotUnits","changePassword","getFaiSpec","getFai","getBom","getBomRev"];
 // recordRework (rework data + reoffer) belongs to the sampling module
@@ -268,9 +268,14 @@ function doPost(e){
     if(action === "bom"){
       result = bomCall(data);
     }
+    if(action === "getNotify") result = getNotify();
+    if(action === "saveNotify") result = saveNotify(data);
+    if(action === "testNotify") result = testNotify(data);
 
     // any change clears the cached lists so the next read is fresh
     if(result && result.ok && (action === "bom" ? result.write : READ_ACTIONS.indexOf(action) === -1)) dropCache_();
+    // tell the Chat space (never fails the action)
+    if(result && result.ok) notifyAfter_(action, data, result);
     return ContentService
       .createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
@@ -4507,4 +4512,237 @@ function qAnalytics(){
     });
   }
   return out;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   NOTIFICATIONS: Google Chat
+   Settings live in the NOTIFY tab (Key | Value | Note); admins edit them on the Notifications page.
+   After an action succeeds, a short message is posted to the Chat space's incoming webhook,
+   threaded per batch (or per model for BOM changes). A daily summary goes out at the set hour.
+   A failed post never fails the action; it is written to the execution log.
+   ═══════════════════════════════════════════════════════════════════════ */
+var NOTIFY_SHEET = "NOTIFY";
+var NOTIFY_EVENTS = [
+  ["lotHold",   "Lot on hold (with the defects)"],
+  ["lotPass",   "Lot passed"],
+  ["rework",    "Rework recorded and lot reoffered"],
+  ["heldUnit",  "Held unit inspected"],
+  ["fai",       "FAI saved"],
+  ["bomVer",    "BOM verification submitted"],
+  ["bomChange", "ECN, BOM lock and BOM changes"],
+  ["batch",     "Batch created"],
+  ["defect",    "Defects logged or moved"],
+  ["capa",      "CAPA created, moved or approved"]
+];
+var NOTIFY_KEYS = ["chat_webhook", "active", "events", "summary_hour", "portal_url"];
+function notifySheet_(){
+  var sh = getOrCreateSheet(NOTIFY_SHEET, ["Key", "Value", "Note"]);
+  if(sh.getLastRow() < 2){
+    sh.getRange(2, 1, 5, 3).setValues([
+      ["chat_webhook", "", "Google Chat incoming webhook (https://chat.googleapis.com/v1/spaces/...)"],
+      ["active", "Yes", "Yes or No"],
+      ["events", "all", "all, or a comma list of: " + NOTIFY_EVENTS.map(function(e){ return e[0]; }).join(", ")],
+      ["summary_hour", "18", "Hour of the daily summary, 0 to 23 (blank = no summary)"],
+      ["portal_url", "https://saikrishna-blip.github.io/oba-inspection/", "Link added to each message"]]);
+  }
+  return sh;
+}
+function notifySettings_(){
+  var c = CacheService.getScriptCache(), hit = c.get("c_notify");
+  if(hit) return JSON.parse(hit);
+  var v = notifySheet_().getDataRange().getValues(), m = {};
+  for(var i = 1; i < v.length; i++) m[String(v[i][0]).trim()] = String(v[i][1] == null ? "" : v[i][1]).trim();
+  var all = NOTIFY_EVENTS.map(function(e){ return e[0]; });
+  var ev = /^all$/i.test(m.events || "all") ? all : String(m.events).split(/[\s,;]+/).filter(function(x){ return all.indexOf(x) > -1; });
+  var h = String(m.summary_hour || "").trim();
+  var cfg = {webhook: m.chat_webhook || "", active: !/^(no|off|false|0)$/i.test(m.active || "Yes"), events: ev,
+             hour: /^\d{1,2}$/.test(h) && Number(h) <= 23 ? Number(h) : null, portal: m.portal_url || ""};
+  c.put("c_notify", JSON.stringify(cfg), 300);
+  return cfg;
+}
+function okWebhook_(u){ return /^https:\/\/chat\.googleapis\.com\/v1\/spaces\/[A-Za-z0-9_-]+\/messages\?[^\s]*key=[^\s]+$/.test(String(u || "")); }
+function postChat_(cfg, text, thread){
+  if(!okWebhook_(cfg.webhook)) throw new Error("No valid Google Chat webhook is set.");
+  var url = cfg.webhook + (thread ? "&messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD" : "");
+  var body = {text: String(text).slice(0, 4000)};
+  if(thread) body.thread = {threadKey: String(thread).replace(/[^\w.-]+/g, "_").slice(0, 100)};
+  var res = UrlFetchApp.fetch(url, {method: "post", contentType: "application/json; charset=UTF-8", payload: JSON.stringify(body), muteHttpExceptions: true});
+  var code = res.getResponseCode();
+  if(code >= 300) throw new Error("Google Chat answered " + code + ": " + String(res.getContentText()).slice(0, 300));
+}
+function nTime_(){ return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd MMM, HH:mm"); }
+function nFoot_(cfg, who){ return "\n_" + (who ? "by " + who + " · " : "") + nTime_() + "_" + (cfg.portal ? "  <" + cfg.portal + "|Open portal>" : ""); }
+function nClean_(s, n){ return String(s == null ? "" : s).replace(/[<`]/g, "").slice(0, n || 200); }
+
+/** Builds the message for a finished action, or null when the action does not notify. */
+function notifyMessage_(action, d, r){
+  var who = nClean_((d._session && d._session.name) || d.inspector || d.by || "", 80);
+  var batch = nClean_(d.batchName, 80), lot = nClean_(d.lotNumber, 100);
+  var chk = function(u){
+    var f = [];
+    if(String(u.aes) !== "Pass") f.push("Aesthetic");
+    if(String(u.general) !== "Pass") f.push("General");
+    if(String(u.func) !== "Pass") f.push("Functional");
+    if(String(u.screen) !== "Pass") f.push("Screen");
+    if(!f.length) f.push("Black dot" + (u.bd ? " (" + nClean_(u.bd, 80) + ")" : ""));
+    return f.join(", ") + (u.remark ? ": " + nClean_(u.remark, 120) : "");
+  };
+  if(action === "submitLot"){
+    var units = Array.isArray(d.units) ? d.units : [];
+    if(r.result === "PASS")
+      return {ev: "lotPass", thread: batch, who: who, text: "✅ *Lot passed* · " + lot + "\n" + units.length + " samples, none defective" + ((r.round || 1) > 1 ? " · reoffer round " + r.round : "")};
+    var bad = units.filter(function(u){ return u && String(u.sampleResult) !== "Pass"; });
+    return {ev: "lotHold", thread: batch, who: who, text: "🔴 *Lot on hold* · " + lot + "\n" + bad.length + " of " + units.length + " samples defective" + ((r.round || 1) > 1 ? " · reoffer round " + r.round : "") +
+            bad.slice(0, 13).map(function(u){ return "\n• " + nClean_(u.serial, 20) + ": " + chk(u); }).join("")};
+  }
+  if(action === "holdLot") return {ev: "lotHold", thread: batch, who: who, text: "🔴 *Lot moved to hold for rework* · " + lot};
+  if(action === "recordRework")
+    return {ev: "rework", thread: batch, who: who, text: "🛠 *Rework recorded, lot reoffered* · " + lot + "\n" + (Number(d.unitsReworked) || 0) + " units reworked · reoffer round " + r.round + ": " +
+            (r.reoffer || []).length + " units picked" + (r.fresh ? ", " + r.fresh + " scanned fresh" : "")};
+  if(action === "inspectHeldUnit")
+    return {ev: "heldUnit", thread: "held", who: who, text: (r.result === "Pass" ? "✅" : "🔴") + " *Held unit " + (r.result === "Pass" ? "released" : "failed") + "*" + (r.fg != null ? " · FG released now " + r.fg : "")};
+  if(action === "saveFai")
+    return {ev: "fai", thread: batch, who: who, text: (r.result === "Pass" ? "✅" : "❌") + " *FAI " + nClean_(r.result, 20) + "* · " + batch + "\n" + r.defective + " sample(s) defective · " + nClean_(r.id, 40) + (r.revision > 1 ? " revision " + r.revision : "")};
+  if(action === "submitBomVerification")
+    return {ev: "bomVer", thread: batch, who: who, text: (r.status === "Passed" ? "✅" : "📋") + " *BOM verification " + nClean_(r.status, 30) + "* · " + batch + "\n" + nClean_(r.verId, 20) + ": " + r.partsChecked + " parts, " + r.deviations + " deviation(s) · " + nClean_(r.result, 60)};
+  if(action === "createBatch")
+    return {ev: "batch", thread: batch, who: who, text: "🆕 *Batch created* · " + batch + "\nModel " + nClean_(d.model, 40) + " · " + (r.batchQty || d.batchQty) + " units in " + r.lotsCreated + " lots"};
+  if(action === "qCreateDefects")
+    return {ev: "defect", thread: "quality", who: who, text: "⚠️ *" + (r.ids || []).length + " defect(s) logged* · " + (r.ids || []).map(function(x){ return nClean_(x, 30); }).join(", ")};
+  if(action === "qSaveDefect" && !d.id) return {ev: "defect", thread: "quality", who: who, text: "⚠️ *Defect logged* · " + nClean_(r.id, 30) + (d.fields && d.fields.Title ? ": " + nClean_(d.fields.Title, 120) : "")};
+  if(action === "qMoveDefect") return {ev: "defect", thread: "quality", who: who, text: "↪️ *Defect " + nClean_(r.id, 30) + "* moved to " + nClean_(r.status, 40)};
+  if(action === "qSaveCapa" && !d.id) return {ev: "capa", thread: "quality", who: who, text: "🧭 *CAPA opened* · " + nClean_(r.id, 30) + (d.fields && d.fields.Title ? ": " + nClean_(d.fields.Title, 120) : "")};
+  if(action === "qMoveCapa") return {ev: "capa", thread: "quality", who: who, text: (r.status === "Awaiting Approval" ? "🖊 *CAPA waiting for approval* · " : "↪️ *CAPA moved* · ") + nClean_(r.id, 30) + " → " + nClean_(r.status, 40)};
+  if(action === "qApproveCapa") return {ev: "capa", thread: "quality", who: who, text: (d.approve ? "✅ *CAPA approved* · " : "↩️ *CAPA sent back* · ") + nClean_(r.id, 30) + " → " + nClean_(r.status, 40)};
+  if(action === "bom" && r.write){
+    var fn = String(d.fn || ""), a = d.args || {}, x = r.data || {}, p = a.payload || {};
+    var model = nClean_(x.model || a.model || p.model, 40);
+    if(fn === "runEcnChange")
+      return {ev: "bomChange", thread: "bom-" + model, who: who, text: "📐 *" + nClean_(x.ecnNo, 20) + "* · " + model + " now Rev " + x.rev +
+              ((x.removed || []).length ? "\nRemoved: " + x.removed.map(function(s){ return nClean_(s, 40); }).join(", ") : "") +
+              ((x.added || []).length ? "\nAdded: " + x.added.map(function(s){ return nClean_(s, 60); }).join(", ") : "") +
+              (p.reason ? "\nReason: " + nClean_(p.reason, 200) : "")};
+    if(fn === "deleteEcn") return {ev: "bomChange", thread: "bom-" + model, who: who, text: "↩️ *" + nClean_(x.ecnNo, 20) + " undone* · " + model + " now Rev " + x.newRev + " (" + x.partsReverted + " part changes reverted)"};
+    if(fn === "restoreBomVersion" && x.changes) return {ev: "bomChange", thread: "bom-" + model, who: who, text: "⏪ *BOM restored* · " + model + " to the parts of Rev " + x.restoredToRev + ", now Rev " + x.rev + " (" + nClean_(x.ecnNo, 20) + ")"};
+    if(fn === "lockBom") return {ev: "bomChange", thread: "bom-" + model, who: who, text: "🔒 *BOM locked* · " + model};
+    if(fn === "unlockBom") return {ev: "bomChange", thread: "bom-" + model, who: who, text: "🔓 *BOM unlocked* · " + model + (a.reason ? "\nReason: " + nClean_(a.reason, 200) : "")};
+    if(fn === "saveBom") return {ev: "bomChange", thread: "bom-" + model, who: who, text: "🧾 *BOM saved* · " + model + "\n" + (x.added || 0) + " added, " + (x.updated || 0) + " QPS changed, " + (x.removed || 0) + " removed"};
+  }
+  return null;
+}
+/** Called by doPost after a successful action. */
+function notifyAfter_(action, d, r){
+  try{
+    if(["submitLot","holdLot","recordRework","inspectHeldUnit","saveFai","submitBomVerification","createBatch","bom"].indexOf(action) < 0 && !/^q(Create|Save|Move|Approve)/.test(action)) return;
+    var cfg = notifySettings_();
+    if(!cfg.active || !cfg.webhook) return;
+    var m = notifyMessage_(action, d, r);
+    if(!m || cfg.events.indexOf(m.ev) < 0) return;
+    postChat_(cfg, m.text + nFoot_(cfg, m.who), m.thread);
+  }catch(e){ console.error("Chat notification failed (" + action + "): " + e); }
+}
+
+/** Daily summary: today's activity and what is open now. Run by a time trigger, or from the Notifications page. */
+function sendDailySummary(){
+  var cfg = notifySettings_();
+  if(!cfg.active || !cfg.webhook) return {ok:false, error:"Notifications are off or no webhook is set."};
+  var tz = Session.getScriptTimeZone(), today = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  var isToday = function(t){ return t instanceof Date && Utilities.formatDate(t, tz, "yyyy-MM-dd") === today; };
+  var cnt = {}, holds = [];
+  var lh = getOrCreateSheet("LotHistory", ["Time","Batch","Lot","Round","Event","Details","By"]).getDataRange().getValues();
+  for(var i = 1; i < lh.length; i++) if(isToday(lh[i][0])){
+    var ev = String(lh[i][4]); cnt[ev] = (cnt[ev] || 0) + 1;
+    if(ev === "Hold") holds.push(nClean_(lh[i][2], 60));
+  }
+  var bv = getOrCreateSheet("Batches", []).getDataRange().getValues(), open = 0, onHold = [], reoff = 0, bomPend = {};
+  for(var b = 1; b < bv.length; b++){
+    var st = String(bv[b][5]);
+    if(st === "Open") open++;
+    else if(st === "Hold") onHold.push(nClean_(bv[b][1], 60));
+    else if(st === "Reoffered") reoff++;
+    if(st !== "Closed"){
+      if(String(bv[b][COL_BOM_STATUS-1]) === "Pending") bomPend[String(bv[b][0])] = 1;
+    }
+  }
+  var vl = getOrCreateSheet("BOM_VERIFY_LOG", []).getDataRange().getValues(), verToday = 0;
+  for(var v = 1; v < vl.length; v++) if(String(vl[v][1]).slice(0, 10) === today) verToday++;
+  var dOpen = 0, cOpen = 0, cAppr = 0;
+  try{
+    qRead_("Defects", DEF_COLS).rows.forEach(function(x){ if(x.Status !== "Closed") dOpen++; });
+    qRead_("CAPA", CAPA_COLS).rows.forEach(function(x){ if(x.Status !== "Closed") cOpen++; if(x.Status === "Awaiting Approval") cAppr++; });
+  }catch(e){}
+  var n = function(k){ return cnt[k] || 0; };
+  var t = "📊 *Daily summary* · " + Utilities.formatDate(new Date(), tz, "EEE dd MMM yyyy") +
+    "\n*Today:* " + n("Passed") + " lots passed, " + n("Hold") + " put on hold, " + n("Reoffered") + " reoffered, " + (n("FAI") + n("FAI edited")) + " FAI, " + verToday + " BOM verification(s)" +
+    (n("Unit released") + n("Unit failed") ? ", " + n("Unit released") + " held units released, " + n("Unit failed") + " failed" : "") +
+    (holds.length ? "\nHeld today: " + holds.slice(0, 10).join(", ") + (holds.length > 10 ? " …" : "") : "") +
+    "\n*Open now:* " + open + " lots to inspect, " + onHold.length + " on hold, " + reoff + " waiting for reoffer inspection" +
+    (onHold.length ? "\nOn hold: " + onHold.slice(0, 10).join(", ") + (onHold.length > 10 ? " …" : "") : "") +
+    (Object.keys(bomPend).length ? "\nBOM verification pending: " + Object.keys(bomPend).map(function(x){ return nClean_(x, 60); }).join(", ") : "") +
+    "\n*Quality:* " + dOpen + " open defects, " + cOpen + " open CAPA" + (cAppr ? ", " + cAppr + " waiting for approval" : "");
+  postChat_(cfg, t + nFoot_(cfg, ""), "summary-" + today.slice(0, 7));
+  return {ok:true};
+}
+function setSummaryTrigger_(hour){
+  ScriptApp.getProjectTriggers().forEach(function(t){ if(t.getHandlerFunction() === "sendDailySummary") ScriptApp.deleteTrigger(t); });
+  if(hour == null) return false;
+  ScriptApp.newTrigger("sendDailySummary").timeBased().everyDays(1).atHour(hour).nearMinute(0).inTimezone(Session.getScriptTimeZone()).create();
+  return true;
+}
+/** Run once from the editor so Google asks for the permissions to post to Chat and to schedule the summary. */
+function authorizeNotifications(){
+  UrlFetchApp.getRequest("https://chat.googleapis.com/");
+  var n = ScriptApp.getProjectTriggers().length;
+  var cfg = notifySettings_();
+  if(cfg.hour != null) setSummaryTrigger_(cfg.hour);
+  console.log("Notifications authorized. Daily summary " + (cfg.hour != null ? "at " + cfg.hour + ":00" : "off") + ". Triggers before: " + n);
+}
+
+/* admin actions */
+function getNotify(){
+  var cfg = notifySettings_();
+  var hasTrig = false;
+  try{ hasTrig = ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === "sendDailySummary"; }); }catch(e){}
+  return {ok:true, hasWebhook: okWebhook_(cfg.webhook), webhookTail: cfg.webhook ? cfg.webhook.slice(-6) : "", active: cfg.active,
+          events: cfg.events, hour: cfg.hour, portal: cfg.portal, summaryScheduled: hasTrig, catalog: NOTIFY_EVENTS};
+}
+function saveNotify(d){
+  var hook = String(d.webhook || "").trim();
+  if(hook && !okWebhook_(hook)) return {ok:false, error:"That is not a Google Chat webhook. It starts with https://chat.googleapis.com/v1/spaces/ and contains key= and token=."};
+  var all = NOTIFY_EVENTS.map(function(e){ return e[0]; });
+  var ev = (Array.isArray(d.events) ? d.events : []).filter(function(x){ return all.indexOf(x) > -1; });
+  var h = d.hour === "" || d.hour == null ? "" : Number(d.hour);
+  if(h !== "" && !(h >= 0 && h <= 23 && Math.floor(h) === h)) return {ok:false, error:"Summary hour must be 0 to 23, or blank for no summary."};
+  var portal = String(d.portal || "").trim();
+  if(portal && !/^https:\/\/[^\s<>|]+$/.test(portal)) return {ok:false, error:"Portal link must start with https://"};
+  var sh = notifySheet_(), v = sh.getDataRange().getValues();
+  var put = function(k, val){
+    for(var i = 1; i < v.length; i++) if(String(v[i][0]).trim() === k){ sh.getRange(i + 1, 2).setNumberFormat("@").setValue(val); return; }
+    sh.appendRow([k, val, ""]); v = sh.getDataRange().getValues();
+  };
+  if(hook) put("chat_webhook", hook);
+  if(d.clearWebhook) put("chat_webhook", "");
+  put("active", d.active ? "Yes" : "No");
+  put("events", ev.length === all.length ? "all" : ev.join(", "));
+  put("summary_hour", h === "" ? "" : String(h));
+  put("portal_url", portal);
+  CacheService.getScriptCache().remove("c_notify");
+  var sched = null, warn = "";
+  try{ sched = setSummaryTrigger_(h === "" ? null : h); }
+  catch(e){ warn = "Saved, but the daily summary could not be scheduled yet: run authorizeNotifications once in the Apps Script editor."; }
+  return {ok:true, summaryScheduled: sched, warning: warn};
+}
+function testNotify(d){
+  var cfg = notifySettings_();
+  if(!cfg.webhook) return {ok:false, error:"Save a Google Chat webhook first."};
+  try{
+    if(d && d.summary) return sendDailySummary();
+    postChat_(cfg, "👋 *LUMIO QM notifications are working.*\nYou will get: " + NOTIFY_EVENTS.filter(function(e){ return cfg.events.indexOf(e[0]) > -1; }).map(function(e){ return e[1]; }).join("; ") +
+              (cfg.hour != null ? "\nDaily summary at " + cfg.hour + ":00." : "") + nFoot_(cfg, d && d._session ? d._session.name : ""), "");
+    return {ok:true};
+  }catch(e){
+    var msg = String(e && e.message || e);
+    if(/permission|authoriz/i.test(msg)) return {ok:false, error:"The script needs your permission to post to Google Chat: open the Apps Script editor, run authorizeNotifications once and click Allow."};
+    return {ok:false, error:msg};
+  }
 }
