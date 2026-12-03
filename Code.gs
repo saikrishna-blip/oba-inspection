@@ -819,6 +819,23 @@ function lotRowOf_(bRows, batchName, lotNumber){
     if(String(bRows[i][0]) === String(batchName) && String(bRows[i][1]) === String(lotNumber)) return i;
   return -1;
 }
+/* Lots are inspected in sequence: a lot's first inspection needs every lower-numbered lot of the batch
+   to be inspected (no longer Open). Held and reoffered lots can be reinspected at any time. */
+function lotNo_(name){ var m = String(name || "").match(/Lot\s+(\d+)\s*$/i); return m ? Number(m[1]) : null; }
+function earlierOpenLot_(bRows, batchName, lotNumber){
+  var n = lotNo_(lotNumber); if(n == null) return "";
+  var best = null, bestName = "";
+  for(var i = 1; i < bRows.length; i++){
+    if(String(bRows[i][0]) !== String(batchName) || String(bRows[i][5]) !== "Open") continue;
+    var k = lotNo_(bRows[i][1]);
+    if(k != null && k < n && (best == null || k < best)){ best = k; bestName = String(bRows[i][1]); }
+  }
+  return bestName;
+}
+function sequenceError_(bRows, batchName, lotNumber){
+  var prev = earlierOpenLot_(bRows, batchName, lotNumber);
+  return prev ? "Lots are inspected in sequence. Inspect " + prev + " first; " + lotNumber + " opens after it." : "";
+}
 function logLot_(batch, lot, round, event, details, by){
   var sh = getOrCreateSheet("LotHistory", ["Time","Batch","Lot","Round","Event","Details","By"]);
   sh.appendRow([new Date(), safe_(batch, 80), safe_(lot, 100), round, event, safe_(details, 1000), safe_(by, 80)]);
@@ -873,6 +890,7 @@ function submitLotLocked_(d){
   var bs = String(bRows[lotRow][COL_BOM_STATUS-1]||"");
   if(bs === "Pending" || bs === "Failed")
     return {ok:false, error:"BOM verification for " + d.batchName + " is " + (bs === "Pending" ? "not done yet" : "failed") + ". Sampling can start after BOM verification passes."};
+  if(status === "Open"){ var seqErr = sequenceError_(bRows, d.batchName, d.lotNumber); if(seqErr) return {ok:false, error:seqErr}; }
 
   var lotResult = String(d.lotResult||"");
   if(lotResult !== "PASS" && lotResult !== "HOLD") return {ok:false, error:"Lot result must be PASS or HOLD"};
@@ -1090,6 +1108,7 @@ function setOfferedQty(d){
              String(r[COL_REOFFER-1]||"") === "" && !inspected[String(r[1])];
     };
     if(!untouched(v[lotRow])) return {ok:false, error:"The offered quantity can only be changed before the lot is inspected."};
+    var seqErr = sequenceError_(v, d.batchName, d.lotNumber); if(seqErr) return {ok:false, error:seqErr};
 
     var rows = [];   // sheet row numbers (1-based) of this batch
     for(var r = 1; r < v.length; r++) if(String(v[r][0]) === batch) rows.push(r);

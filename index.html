@@ -3888,6 +3888,15 @@ function lotBadge(lot){
     x==='open'?'<span class="badge badge-open">Open</span>':'<span class="badge badge-closed">Closed</span>';
 }
 function holdsBadge(lot){ const n=(lot.unitHolds||[]).length; return n?` <span class="badge badge-hold">${n} unit${n===1?'':'s'} on hold</span>`:''; }
+// Lots go in sequence: a lot's first inspection waits for every lower-numbered open lot of its batch
+function lotNum(l){ const m=String(l&&l.lotNumber||'').match(/Lot\s+(\d+)\s*$/i); return m?Number(m[1]):null; }
+function earlierOpen(lot){
+  if(!lot||lot.status!=='Open') return null;
+  const n=lotNum(lot); if(n==null) return null;
+  let best=null;
+  batches.forEach(b=>{ if(b.batchName===lot.batchName&&b.status==='Open'){ const k=lotNum(b); if(k!=null&&k<n&&(!best||k<lotNum(best))) best=b; } });
+  return best;
+}
 function buildLotDetail(lot,isAdmin){
   const ri=batches.indexOf(lot), key=lot.batchName+'||'+lot.lotNumber;
   const canInspect=!isAdmin&&can('sampling')&&inspectable(lot);
@@ -3898,7 +3907,8 @@ function buildLotDetail(lot,isAdmin){
       <div><div class="ld-title">${esc(lot.lotNumber)}</div><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${lotBadge(lot)}${holdsBadge(lot)}${draft?`<span class="badge badge-open">Draft, ${draft.samples.filter(s=>s.serial).length} of ${draft.samples.length} samples</span>`:''}</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${canInspect&&samplingLocked(lot.batchName)?`<span class="text-muted">Sampling starts after BOM verification passes</span>`:''}
-        ${canInspect&&!samplingLocked(lot.batchName)?`<button class="btn btn-primary btn-sm startBtn" data-ri="${ri}">${draft?'Resume inspection':lot.status==='Reoffered'?`Inspect reoffer (round ${round})`:'Start inspection'}</button>`:''}
+        ${canInspect&&!samplingLocked(lot.batchName)&&earlierOpen(lot)?`<span class="text-muted">Lots are inspected in sequence: inspect ${esc(earlierOpen(lot).lotNumber)} first</span>`:''}
+        ${canInspect&&!samplingLocked(lot.batchName)&&!earlierOpen(lot)?`<button class="btn btn-primary btn-sm startBtn" data-ri="${ri}">${draft?'Resume inspection':lot.status==='Reoffered'?`Inspect reoffer (round ${round})`:'Start inspection'}</button>`:''}
         ${lot.status==='Hold'&&can('sampling')?`<button class="btn btn-primary btn-sm reworkBtn" data-ri="${ri}">Record rework and reoffer</button>`:''}
         ${isAdmin&&lot.result==='FAIL'?`<button class="btn btn-ghost btn-sm holdLotBtn" data-ri="${ri}">Move to hold for rework</button>`:''}
         ${isAdmin?`<button class="btn btn-ghost btn-sm editBtn" data-ri="${ri}">Edit lot</button><button class="btn btn-ghost btn-sm delLotBtn" data-ri="${ri}" style="color:var(--fail)">Delete lot</button>`:''}
@@ -5218,6 +5228,8 @@ function bindEvents(){
       const lot=batches[ri];
       if(samplingLocked(lot.batchName)){ toast('Sampling starts after BOM verification passes for this batch','err'); return; }
       if(!inspectable(lot)){ toast(lot.status==='Hold'?'This lot is on hold. Record the rework first.':'This lot is not open for inspection','err'); return; }
+      const prevOpen=earlierOpen(lot);
+      if(prevOpen){ toast(`Lots are inspected in sequence. Inspect ${prevOpen.lotNumber} first.`,'err'); return; }
       const spec=getModel(lot.model);
       if(!spec){ toast(`Model "${lot.model}" has no spec — ask admin to add it`,'err'); return; }
       activeSpec=spec; lotRemarksVal='';
