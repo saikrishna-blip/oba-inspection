@@ -15,7 +15,7 @@ var LEGACY_BOM_SS_ID = "11BFVHMfnDGymLNYfBNLp9CRKIAE0X5fLX8qX-R8DeYk";
 var BOM_TABS_SYSTEM  = ["PART_MASTER","BOM_CONTROL","ECN_HISTORY","BOM_VERIFY_LOG","LOT_BOM_DETAIL","LOT_BOM_VIEW","BOM_COMPARE","MODEL_COMPARE"];
 var TZ           = "Asia/Kolkata";
 
-// Part DB web app (BOM management tools, bound to the BOM sheet). Admins open it through the portal.
+// Part DB web app (BOM tools bound to the old BOM sheet). Owner only now; BOM management runs in the portal.
 var PARTDB_URL   = "https://script.google.com/macros/s/AKfycbyPiE-gcrUZH7cEA6KKBgXHJa93MUl2r7-GseHkZ0FGdKBmTJrOnl7r7SOpm3SNjdjZ/exec";
 
 // Login sessions (sheet "Sessions"; the Part DB script reads it too)
@@ -42,9 +42,10 @@ var ACTION_MODULE  = {getBom:"bomverify", submitBomVerification:"bomverify", get
 
 // Security settings
 var PW_ITERATIONS    = 1000;    // PBKDF2-HMAC-SHA256 rounds (each round is slow in Apps Script: 1000 = about 1.5 s per login)
-var PW_MIN_LENGTH    = 8;
+var PW_MIN_LENGTH    = 10;
 var LOGIN_MAX_FAILS  = 5;       // failed logins per username ...
 var LOGIN_LOCK_SECS  = 900;     // ... locks that username for 15 minutes
+var LOGIN_FAILS_PER_MIN = 20;   // failed logins across ALL usernames per minute (slows down guessing one password on many accounts)
 var RATE_PER_MINUTE  = 120;     // API calls per signed-in session per minute
 var MAX_BODY_CHARS   = 500000;  // largest request accepted
 
@@ -297,6 +298,10 @@ function login(d){
   var fails = Number(cache.get(failKey) || 0);
   if(fails >= LOGIN_MAX_FAILS)
     return {ok:false, error:"Too many failed attempts for this username. Try again in 15 minutes."};
+  var allKey = "lfall_" + Math.floor(Date.now() / 60000);
+  var allFails = Number(cache.get(allKey) || 0);
+  if(allFails >= LOGIN_FAILS_PER_MIN)
+    return {ok:false, error:"Too many failed logins right now. Wait a minute and try again."};
 
   migratePasswords_();
   var rows = getOrCreateSheet("Users",[]).getDataRange().getValues();
@@ -308,6 +313,8 @@ function login(d){
   var ok = row ? verifyPassword_(password, String(row[1])) : (verifyPassword_(password, DUMMY_HASH_()) && false);
   if(!ok){
     cache.put(failKey, String(fails + 1), LOGIN_LOCK_SECS);
+    cache.put(allKey, String(allFails + 1), 70);
+    if(fails + 1 === LOGIN_MAX_FAILS) console.warn("Login locked for 15 minutes after " + LOGIN_MAX_FAILS + " failed attempts: " + username);
     return {ok:false, error:"Invalid username or password"};
   }
   cache.remove(failKey);
@@ -322,6 +329,13 @@ function login(d){
   var out = whoami({username:String(row[0]).trim(), name:String(row[3]||row[0]), role:role, access:access});
   out.token = s.token; out.expiresAt = s.expiresAt;
   return out;
+}
+
+/* Run from the Apps Script editor if someone keeps locking an account (the lock is per username,
+ * because Apps Script cannot see who is sending the requests). Example: unlockUser("admin") */
+function unlockUser(username){
+  CacheService.getScriptCache().remove("lf_" + sha256_(String(username || "").trim().toLowerCase()).slice(0, 40));
+  return "Unlocked " + username;
 }
 
 /* ---------------- passwords ----------------
@@ -457,7 +471,7 @@ function moduleName_(m){
 function whoami(sess){
   var out = {ok:true, username:sess.username, name:sess.name, role:sess.role, access:sess.access || []};
   if(sess.role === "admin" || out.access.indexOf("bommgmt") > -1){
-    out.partdbUrl = PARTDB_URL; out.bomSheetUrl = "https://docs.google.com/spreadsheets/d/" + (bomMigrated_() ? SS_ID : LEGACY_BOM_SS_ID) + "/edit";
+    out.bomSheetUrl = "https://docs.google.com/spreadsheets/d/" + (bomMigrated_() ? SS_ID : LEGACY_BOM_SS_ID) + "/edit";
   }
   return out;
 }
@@ -543,10 +557,16 @@ function findUserRow_(v, username){
   for(var i = 1; i < v.length; i++) if(String(v[i][0]).trim().toLowerCase() === String(username).trim().toLowerCase()) return i;
   return -1;
 }
-function pwProblem_(pw){
+var COMMON_PW_ = ["password","password1","password12","password123","1234567890","0123456789","qwertyuiop","1q2w3e4r5t",
+                  "qwerty1234","iloveyou12","welcome123","admin12345","administrator","lumio12345","inspector1","changeme123"];
+function pwProblem_(pw, username){
   pw = String(pw || "");
   if(pw.length < PW_MIN_LENGTH) return "Password must be at least " + PW_MIN_LENGTH + " characters";
   if(pw.length > 200) return "Password is too long";
+  var low = pw.toLowerCase();
+  if(COMMON_PW_.indexOf(low) > -1 || /^(.)\1+$/.test(pw)) return "That password is too easy to guess. Choose another.";
+  var u = String(username || "").trim().toLowerCase();
+  if(u.length >= 3 && low.indexOf(u) > -1) return "The password must not contain the username.";
   return "";
 }
 function addUser(d){
@@ -555,7 +575,7 @@ function addUser(d){
   if(!/^[A-Za-z0-9._-]{3,32}$/.test(username)) return {ok:false, error:"Username: 3 to 32 letters, numbers, dot, dash or underscore"};
   if(!name || name.length > 80) return {ok:false, error:"Full name is required (up to 80 characters)"};
   if(["inspector","admin"].indexOf(role) === -1) return {ok:false, error:"Role must be inspector or admin"};
-  var p = pwProblem_(d.password); if(p) return {ok:false, error:p};
+  var p = pwProblem_(d.password, username); if(p) return {ok:false, error:p};
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try{
     var sh = getOrCreateSheet("Users",[]);
@@ -612,7 +632,7 @@ function setUserAccess(d){
   } finally { lock.releaseLock(); }
 }
 function resetPassword(d){
-  var p = pwProblem_(d.password); if(p) return {ok:false, error:p};
+  var p = pwProblem_(d.password, d.username); if(p) return {ok:false, error:p};
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try{
     var sh = getOrCreateSheet("Users",[]), v = sh.getDataRange().getValues();
@@ -639,7 +659,7 @@ function deleteUser(d){
 }
 function changePassword(d){
   var me = d._session.username;
-  var p = pwProblem_(d.newPassword); if(p) return {ok:false, error:p};
+  var p = pwProblem_(d.newPassword, me); if(p) return {ok:false, error:p};
   var failKey = "cp_" + sha256_(me.toLowerCase()).slice(0, 40), cache = CacheService.getScriptCache();
   var fails = Number(cache.get(failKey) || 0);
   if(fails >= LOGIN_MAX_FAILS) return {ok:false, error:"Too many wrong attempts. Try again in 15 minutes."};

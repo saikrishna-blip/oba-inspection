@@ -28,8 +28,7 @@ const COL_IMAGE_URL   = 4;   // D  (raw link, used by other tools)
 const ROW_HEIGHT_PX   = 90;  // row height so thumbnails are readable
 const THUMB_WIDTH     = 400; // px width requested from Drive
 const MAKE_PUBLIC     = true; // set false if your domain blocks link sharing
-// Portal (LUMIO Quality Management - Projector) spreadsheet: its "Sessions" sheet
-// decides who may open these screens on the web. Admins only.
+// Portal (LUMIO Quality Management - Projector) spreadsheet: holds the BOM data since the merge.
 const PORTAL_SS_ID    = '1WC6WGmwiqqytYobfoM9P4dP1RIptj5Rj17LSYtP_8tI';
 // ======================================================
 
@@ -162,6 +161,7 @@ function dedupePartMaster_() {
 
 /** Menu entry: run the PART_MASTER dedupe on demand and report the result. */
 function dedupePartMasterManual() {
+  pdbGuard_();
   const r = dedupePartMaster_();
   const ui = SpreadsheetApp.getUi();
   const msg = r.removed
@@ -246,6 +246,7 @@ function linkPartImages() {
 
 /** Lists part numbers with no matching image file, in a side panel. */
 function reportMissingImages() {
+  pdbGuard_();
   const sheet   = dataSS_().getSheetByName(SHEET_NAME);
   const lastRow = sheet.getLastRow();
   const numRows = lastRow - HEADER_ROW;
@@ -267,6 +268,7 @@ function reportMissingImages() {
 
 /** Wipes the image and URL columns (use before a full re-link). */
 function clearImageColumn() {
+  pdbGuard_();
   const sheet   = dataSS_().getSheetByName(SHEET_NAME);
   const numRows = sheet.getLastRow() - HEADER_ROW;
   if (numRows <= 0) return;
@@ -276,6 +278,7 @@ function clearImageColumn() {
 
 /** Optional: run once to refresh links automatically every night. */
 function createNightlyTrigger() {
+  pdbGuard_();
   ScriptApp.getProjectTriggers()
     .filter(t => t.getHandlerFunction() === 'linkPartImages')
     .forEach(t => ScriptApp.deleteTrigger(t));
@@ -446,11 +449,13 @@ function countParts_(sheet, mh) {
 }
 
 function showControlDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getControlHtml_()).setWidth(1500).setHeight(900);
   SpreadsheetApp.getUi().showModelessDialog(html, 'BOM lock / unlock');
 }
 
 function getControlData() {
+  pdbGuard_();
   const ctrl = controlMap_();
   const mh = headersOf_(dataSS_().getSheetByName(SHEET_NAME));
   return getModelSheets_().map(s => {
@@ -464,6 +469,7 @@ function getControlData() {
 }
 
 function lockBom(model) {
+  pdbGuard_();
   return withLock_(() => {
     const ss = dataSS_();
     const sh = ss.getSheetByName(model);
@@ -486,6 +492,7 @@ function lockBom(model) {
 }
 
 function unlockBom(model, reason) {
+  pdbGuard_();
   return withLock_(() => {
     const ss = dataSS_();
     const sh = ss.getSheetByName(model);
@@ -677,16 +684,19 @@ function commitPlans_(list, ecn) {
 //        GENERATE ECN (part replacement / one-to-many split)
 // ======================================================================
 function showEcnWizardDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getEcnHtml_()).setWidth(1600).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'Generate ECN');
 }
 
 function showBomHistoryDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getBomHistoryHtml_()).setWidth(1600).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'BOM version history');
 }
 
 function showEcnReportDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getEcnReportHtml_()).setWidth(1100).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'ECN report');
 }
@@ -725,6 +735,7 @@ function saveEcnDocument_(ecnNo, model, base64, mimeType, filename) {
 
 /** Looks up one part inside a model's current BOM, for the "before part" check in the ECN wizard. */
 function getPartInModel(model, partNo) {
+  pdbGuard_();
   const b = getVerifyBom(model);
   const key = norm_(partNo);
   const found = b.parts.find(p => norm_(p.partNo) === key);
@@ -737,6 +748,7 @@ function getPartInModel(model, partNo) {
 
 /** Looks up one part in PART_MASTER itself, for live-checking new part numbers in the ECN wizard. */
 function getMasterPart(partNo) {
+  pdbGuard_();
   const ctx = readMaster_();
   const i = ctx.idx[norm_(partNo)];
   if (i === undefined) return { found: false, desc: '', img: '' };
@@ -752,6 +764,7 @@ function getMasterPart(partNo) {
  * overwriting it, for when the new part happens to already be on the BOM.
  */
 function getAfterPartInfo(model, partNo) {
+  pdbGuard_();
   const master = getMasterPart(partNo);
   let inModel = { found: false, qps: '' };
   if (model) {
@@ -765,6 +778,7 @@ function getAfterPartInfo(model, partNo) {
 
 /** Bulk version of getPartInModel - checks several "before" part numbers in one call (one sheet read). */
 function getPartsInModel(model, partNos) {
+  pdbGuard_();
   const b = getVerifyBom(model);
   const byKey = {};
   b.parts.forEach(p => { byKey[norm_(p.partNo)] = p; });
@@ -779,6 +793,7 @@ function getPartsInModel(model, partNos) {
 
 /** Bulk version of getMasterPart - checks several "after" part numbers in one call (one sheet read). */
 function getMasterParts(partNos) {
+  pdbGuard_();
   const ctx = readMaster_();
   return (partNos || []).map(partNo => {
     const i = ctx.idx[norm_(partNo)];
@@ -790,6 +805,7 @@ function getMasterParts(partNos) {
 
 /** Today's date as yyyy-MM-dd in the spreadsheet's timezone, for the ECN wizard's effective-date default. */
 function getTodayStr() {
+  pdbGuard_();
   return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
 }
 
@@ -806,6 +822,7 @@ function getTodayStr() {
  *             docBase64, docMime, docName, reason, effectiveDate }
  */
 function runEcnChange(payload) {
+  pdbGuard_();
   return withLock_(() => {
     const ss = dataSS_();
     const model = String(payload.model || '').trim();
@@ -896,6 +913,7 @@ function runEcnChange(payload) {
 
 /** Recent ECN_HISTORY rows, newest first, optionally filtered to one model. */
 function getEcnLog(model) {
+  pdbGuard_();
   const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
   if (sh.getLastRow() < 2) return [];
   const want = model ? norm_(model) : '';
@@ -916,6 +934,7 @@ function getEcnLog(model) {
  * only corrects the metadata, never re-applies the BOM change).
  */
 function getEcnByNo(ecnNo) {
+  pdbGuard_();
   const want = norm_(ecnNo);
   const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
   if (sh.getLastRow() < 2) return null;
@@ -945,6 +964,7 @@ function getEcnByNo(ecnNo) {
  *        (within whatever model filter also applies).
  */
 function getEcnReportData(model, ecnNo) {
+  pdbGuard_();
   const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
   if (sh.getLastRow() < 2) return [];
   const want = model ? norm_(model) : '';
@@ -992,6 +1012,7 @@ function getEcnReportData(model, ecnNo) {
 
 /** Every ECN number on record (optionally for one model), for the report's ECN picker. */
 function getAllEcnNos(model) {
+  pdbGuard_();
   const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
   if (sh.getLastRow() < 2) return [];
   const want = model ? norm_(model) : '';
@@ -1020,6 +1041,7 @@ function getAllEcnNos(model) {
  *             docMime, docName, keepExistingDoc(bool) }
  */
 function updateEcnMeta(payload) {
+  pdbGuard_();
   return withLock_(() => {
     const ecnNo = String(payload.ecnNo || '').trim();
     const reason = String(payload.reason || '').trim();
@@ -1075,6 +1097,7 @@ function updateEcnMeta(payload) {
  * which ECN(s) are in the way.
  */
 function deleteEcn(ecnNo) {
+  pdbGuard_();
   return withLock_(() => {
     const want = norm_(ecnNo);
     const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
@@ -1174,6 +1197,7 @@ function deleteEcn(ecnNo) {
  * explain why. Still closes the revision-numbering gap it leaves behind.
  */
 function deleteEcnRecordOnly(ecnNo) {
+  pdbGuard_();
   return withLock_(() => {
     const want = norm_(ecnNo);
     const sh = migratedSheet_(ECN_SHEET, ECN_HDR);
@@ -1241,6 +1265,7 @@ function ecnPartRowsFor_(model) {
  * can mark it "(current)".
  */
 function getBomRevisions(model) {
+  pdbGuard_();
   const rows = ecnPartRowsFor_(model);
   const byRev = {};
   const order = [];
@@ -1266,6 +1291,7 @@ function getBomRevisions(model) {
  * aren't tracked per-revision), so only part numbers and QPS are historical.
  */
 function getBomAtRevision(model, rev) {
+  pdbGuard_();
   const target = Number(rev);
   const ctx = readMaster_();
   const map = {}; // norm partNo -> { partNo, qps }
@@ -1290,6 +1316,7 @@ function getBomAtRevision(model, rev) {
 
 /** CSV download of a model's BOM as it stood at a given historical revision. */
 function getBomRevisionCsv(model, rev) {
+  pdbGuard_();
   const snap = getBomAtRevision(model, rev);
   const rowsOut = [['Part No', 'Description', 'QPS']];
   snap.parts.forEach(p => rowsOut.push([p.partNo, p.desc, p.qps]));
@@ -1305,6 +1332,7 @@ function getBomRevisionCsv(model, rev) {
  * other BOM change), which bumps the revision forward by one as usual.
  */
 function restoreBomVersion(model, rev, reason) {
+  pdbGuard_();
   return withLock_(() => {
     const ss = dataSS_();
     const sheet = ss.getSheetByName(model);
@@ -1359,6 +1387,7 @@ function restoreBomVersion(model, rev, reason) {
  * happen to be numbered or filed. This cannot be undone.
  */
 function mergeBomRevisions(model, revs) {
+  pdbGuard_();
   return withLock_(() => {
     model = String(model || '').trim();
     if (!model) throw new Error('Missing model.');
@@ -1453,15 +1482,12 @@ function doGet(e) {
     images:  { title: 'Part images and clean-up', html: getImagesToolsHtml_ }
   };
 
-  // Portal users with the BOM management module (admins always have it), or the script owner.
-  const token = String((e && e.parameter && e.parameter.t) || '');
-  const sess = portalSession_(token);
-  if (!((sess && sess.bomManagement) || ownerVisitor_())) {
-    // Plain text, not an HTML page: an HtmlService page would let anyone call this script's
-    // server functions from the browser console, so people without access get no page at all.
+  // Owner only. BOM management now runs inside the portal, so portal login tokens are no longer
+  // accepted here (a token in a URL ends up in browser history and logs).
+  if (!ownerVisitor_()) {
+    // Plain text, not an HTML page: people without access get no page at all.
     return ContentService.createTextOutput(
-      'BOM management needs the BOM management module. Sign in to LUMIO Quality Management - Projector ' +
-      'and open BOM management from there, or ask an admin for access.' + (sess ? '' : ' If you were signed in, your session may have expired.'))
+      'This page is for the script owner only. Use BOM management in LUMIO Quality Management - Projector.')
       .setMimeType(ContentService.MimeType.TEXT);
   }
 
@@ -1474,7 +1500,7 @@ function doGet(e) {
   } else {
     const base = ScriptApp.getService().getUrl();
     const links = Object.keys(pages).map(k =>
-      '<a href="' + base + '?page=' + k + (token ? '&t=' + encodeURIComponent(token) : '') + '" target="_top" ' +
+      '<a href="' + base + '?page=' + k + '" target="_top" ' +
       'style="display:block;padding:14px 18px;margin:8px 0;background:#fff;border:1px solid #dadce0;' +
       'border-radius:10px;color:#1a73e8;font-weight:600;text-decoration:none">' + pages[k].title + '</a>'
     ).join('');
@@ -1491,12 +1517,14 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 function showAssignSidebar() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getSidebarHtml_()).setTitle('Assign part to models');
   SpreadsheetApp.getUi().showSidebar(html);
 }
 
 /** Called by the sidebar: what part is selected and where is it used? */
 function getSelectedPart() {
+  pdbGuard_();
   const ss    = dataSS_();
   const sheet = ss.getActiveSheet();
   if (sheet.getName() !== SHEET_NAME)
@@ -1520,6 +1548,7 @@ function getSelectedPart() {
 
 /** payload = { partNo, add:[{model,qps}], remove:[model], ecn:{no,desc} } */
 function assignPart(payload) {
+  pdbGuard_();
   return withLock_(() => {
     const ss  = dataSS_();
     const ctx = readMaster_();
@@ -1560,12 +1589,14 @@ function assignPart(payload) {
 //                  BULK BOM BUILDER (many parts -> one model)
 // ======================================================================
 function showBomDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getBomHtml_()).setWidth(1600).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'Build model BOM');
 }
 
 /** All model sheet names + every part in PART_MASTER (with description + image). */
 function getBomData() {
+  pdbGuard_();
   const ctx = readMaster_();
   const parts = [], seen = {};
   ctx.mVals.forEach((r, i) => {
@@ -1580,6 +1611,7 @@ function getBomData() {
 
 /** { parts:{ PART_UPPER: qps }, locked, rev } for one model sheet. */
 function getModelParts(name) {
+  pdbGuard_();
   const ss    = dataSS_();
   const sheet = ss.getSheetByName(name);
   const out   = {};
@@ -1602,6 +1634,7 @@ function getModelParts(name) {
 
 /** payload = { model, newModel, items:[{partNo,qps}], remove:[partNo], ecn:{no,desc} } */
 function saveBom(payload) {
+  pdbGuard_();
   return withLock_(() => {
     const ss  = dataSS_();
     const ctx = readMaster_();
@@ -1639,12 +1672,14 @@ function saveBom(payload) {
 //                    LOT-WISE BOM VERIFICATION
 // ======================================================================
 function showVerifyDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getVerifyHtml_()).setWidth(1600).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'BOM verification (lot-wise)');
 }
 
 /** Model list for the dialog, with lock state. */
 function getVerifyModels() {
+  pdbGuard_();
   const ctrl = controlMap_();
   return getModelSheets_().map(s => {
     const c = ctrl[norm_(s.getName())];
@@ -1654,6 +1689,7 @@ function getVerifyModels() {
 
 /** Current BOM of a model: [{partNo, desc, img, qps}] + lock info. */
 function getVerifyBom(model) {
+  pdbGuard_();
   const ss    = dataSS_();
   const sheet = ss.getSheetByName(model);
   if (!sheet || isSystemSheet_(model)) throw new Error('Model sheet not found: ' + model);
@@ -1687,6 +1723,7 @@ const LOT_HDR = ['Ver_ID', 'Model', 'Lot_No', 'BOM_Rev', 'Part_No', 'Description
  * Appends one line to BOM_VERIFY_LOG and one line per part to LOT_BOM_DETAIL.
  */
 function saveVerification(p) {
+  pdbGuard_();
   return withLock_(() => {
     const ss    = dataSS_();
     const model = String(p.model || '').trim();
@@ -1751,6 +1788,7 @@ function verifyRowToObj_(r) {
 
 /** All verifications of a model, newest first. */
 function getLotList(model) {
+  pdbGuard_();
   const sh = sysSheet_(VERIFY_SHEET, VERIFY_HDR);
   if (sh.getLastRow() < 2) return [];
   const out = [];
@@ -1780,11 +1818,13 @@ function getLotDetailRows_(verId) {
 
 /** The BOM as verified for one lot (BOM + what was actually used). */
 function getLotBom(verId) {
+  pdbGuard_();
   return { info: findVerification_(verId), rows: getLotDetailRows_(verId) };
 }
 
 /** Writes a printable copy of one lot's BOM to LOT_BOM_VIEW, in the same column order as the log. */
 function exportLotBom(verId) {
+  pdbGuard_();
   const info = findVerification_(verId);
   if (!info) throw new Error('Verification not found: ' + verId);
   const rows = getLotDetailRows_(verId);
@@ -1833,6 +1873,7 @@ function csvField_(v) {
 
 /** CSV text of one lot's verification, same columns as exportLotBom, Result last. Client triggers the download. */
 function getLotCsv(verId) {
+  pdbGuard_();
   const info = findVerification_(verId);
   if (!info) throw new Error('Verification not found: ' + verId);
   const rows = getLotDetailRows_(verId);
@@ -1859,6 +1900,7 @@ function getLotCsv(verId) {
 
 /** CSV text of a model's current BOM (Part_No, Description, Image_URL, QPS). Client triggers the download. */
 function getModelBomCsv(model) {
+  pdbGuard_();
   const b = getVerifyBom(model);
   const hdr = ['Part_No', 'Description', 'Image_URL', 'QPS'];
   const lines = [
@@ -1881,6 +1923,7 @@ const COMPARE_SHOW_IMAGE = true;   // true = add part thumbnail column (makes ro
 
 /** Rebuilds the BOM_COMPARE sheet from every model sheet. */
 function buildComparison() {
+  pdbGuard_();
   const ss     = dataSS_();
   const models = getModelSheets_();
   if (!models.length) throw new Error('No model sheets found.');
@@ -2010,12 +2053,14 @@ function buildComparison() {
 const TWO_SHEET = 'MODEL_COMPARE';
 
 function showTwoCompareDialog() {
+  pdbGuard_();
   const html = HtmlService.createHtmlOutput(getTwoCompareHtml_()).setWidth(1600).setHeight(980);
   SpreadsheetApp.getUi().showModelessDialog(html, 'Compare two models');
 }
 
 /** Common / only-in-A / only-in-B parts of two model sheets. */
 function compareTwoModels(a, b) {
+  pdbGuard_();
   if (!a || !b) throw new Error('Choose both models.');
   if (norm_(a) === norm_(b)) throw new Error('Choose two different models.');
   const A = getVerifyBom(a), B = getVerifyBom(b);
@@ -2046,6 +2091,7 @@ function compareTwoModels(a, b) {
 
 /** Writes the comparison to the MODEL_COMPARE sheet. */
 function exportTwoCompare(a, b) {
+  pdbGuard_();
   const r  = compareTwoModels(a, b);
   const ss = dataSS_();
   let sh = ss.getSheetByName(TWO_SHEET);
@@ -5076,26 +5122,14 @@ button.sm { padding: 5px 10px; font-size: 12px; }
 //   (used by LUMIO Quality Management - Projector > BOM management)
 // ======================================================================
 
-/** Looks up a portal login token (only its SHA-256 hash is stored). Returns {username,name,role} or null. */
-function portalSession_(token) {
-  token = String(token || '').trim();
-  if (!token) return null;
-  const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token, Utilities.Charset.UTF_8)
-    .map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
-  try {
-    const sh = SpreadsheetApp.openById(PORTAL_SS_ID).getSheetByName('Sessions');
-    if (!sh || sh.getLastRow() < 2) return null;
-    const v = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues();
-    for (let i = v.length - 1; i >= 0; i--) {
-      if (String(v[i][0]) !== hash) continue;
-      if (!(v[i][5] instanceof Date) || v[i][5] <= new Date()) return null;
-      const role = String(v[i][3]).toLowerCase();
-      const acc = String(v[i][6] || '').toLowerCase().split(/[\s,;]+/);
-      return { username: String(v[i][1]), name: String(v[i][2]), role: role,
-               bomManagement: role === 'admin' || acc.indexOf('bommgmt') > -1 };
-    }
-  } catch (e) { Logger.log('Session check failed: ' + e.message); }
-  return null;
+/**
+ * Every function a page can call (google.script.run) starts with this. The web app runs as the
+ * owner, so without it anyone who had a Part DB page open could keep calling these functions after
+ * their access ended. Allowed: the owner on the web, and anyone using the menus or dialogs inside
+ * the spreadsheet (there the script runs as that person, so they only get the access they already have).
+ */
+function pdbGuard_() {
+  if (!ownerVisitor_()) throw new Error('Not allowed. Use BOM management in LUMIO Quality Management - Projector.');
 }
 
 /** True when the person opening the page is the script owner (direct use outside the portal). */
@@ -5115,6 +5149,7 @@ function pdbCss_() {
 
 /** Where is one part used? Same shape as getSelectedPart(), but by part number (web version of the sidebar). */
 function getPartUsage(partNo) {
+  pdbGuard_();
   partNo = String(partNo || '').trim();
   if (!partNo) return { ok: false, msg: 'Enter a part number.' };
   const ctx = readMaster_();
@@ -5133,6 +5168,7 @@ function getPartUsage(partNo) {
 
 /** Rebuilds BOM_COMPARE and returns it for the web screen. */
 function webCompareAll() {
+  pdbGuard_();
   buildComparison();
   const sh = dataSS_().getSheetByName(COMPARE_SHEET);
   const v = sh.getDataRange().getValues();
@@ -5143,9 +5179,10 @@ function webCompareAll() {
   return { summary: summary, header: keep.map(i => header[i]), rows: rows, sheetUrl: dataSS_().getUrl() + '#gid=' + sh.getSheetId() };
 }
 
-function webLinkImages() { return linkPartImages(); }
+function webLinkImages() { pdbGuard_(); return linkPartImages(); }
 
 function webMissingImages() {
+  pdbGuard_();
   const sheet = dataSS_().getSheetByName(SHEET_NAME);
   const numRows = sheet.getLastRow() - HEADER_ROW;
   if (numRows <= 0) return { total: 0, missing: [] };
@@ -5155,9 +5192,10 @@ function webMissingImages() {
   return { total: partNos.filter(r => String(r[0]).trim()).length, missing: missing };
 }
 
-function webDedupe() { return withLock_(() => dedupePartMaster_()); }
+function webDedupe() { pdbGuard_(); return withLock_(() => dedupePartMaster_()); }
 
 function webClearImages() {
+  pdbGuard_();
   const sheet = dataSS_().getSheetByName(SHEET_NAME);
   const numRows = Math.max(sheet.getLastRow() - HEADER_ROW, 0);
   clearImageColumn();
