@@ -26,9 +26,9 @@ var MODULES        = ["bomverify","fai","sampling","reports","createbatch","mode
 var DEFAULT_ACCESS = ["bomverify","fai","sampling"];
 // Actions any signed-in user may call (reading, own password)
 // Actions that only read; every other successful action clears the cache
-var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","getBomVerification","getBomDraft",
+var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","ping","chatSend","chatRead","chatHistory","teamChats","teamAttendance","getBomVerification","getBomDraft",
                     "getLotUnits","checkSerial","getFaiSpec","getFai","listUsers","scanDuplicates","searchRecords","qListAll","qLogFor","qAnalytics"];
-var ALWAYS_ACTIONS = ["qListAll","qLogFor","qAnalytics","bootstrap","modelInsights","logout","whoami","getBatches","getModels","getBomList","getBomVerification","getLotUnits","changePassword","getFaiSpec","getFai","getBom","getBomRev"];
+var ALWAYS_ACTIONS = ["qListAll","qLogFor","qAnalytics","bootstrap","modelInsights","logout","whoami","getBatches","getModels","getBomList","getBomVerification","getLotUnits","changePassword","getFaiSpec","getFai","getBom","getBomRev","ping","chatSend","chatRead","chatHistory"];
 // recordRework (rework data + reoffer) belongs to the sampling module
 // Actions unlocked by a module; everything not listed here or above is admin only
 var ACTION_MODULE  = {getBom:"bomverify", submitBomVerification:"bomverify", getBomDraft:"bomverify", saveBomDraft:"bomverify",
@@ -269,6 +269,12 @@ function doPost(e){
       result = bomCall(data);
     }
     if(action === "getNotify") result = getNotify();
+    if(action === "ping") result = ping(data);
+    if(action === "chatSend") result = chatSend(data);
+    if(action === "chatRead") result = chatRead(data);
+    if(action === "chatHistory") result = chatHistory(data);
+    if(action === "teamChats") result = teamChats(data);
+    if(action === "teamAttendance") result = teamAttendance(data);
     if(action === "saveNotify") result = saveNotify(data);
     if(action === "testNotify") result = testNotify(data);
 
@@ -532,6 +538,7 @@ function revokeSessions_(username){
 function logout(d){
   var h = sha256_(String(d.token||""));
   CacheService.getScriptCache().remove("s_" + h);
+  if(d._session && d._session.username) CacheService.getScriptCache().remove(presenceKey_(d._session.username));   // no longer online
   var sh = sessionsSheet_(), v = sh.getDataRange().getValues();
   for(var i = v.length - 1; i >= 1; i--){
     if(String(v[i][0]) === h) sh.getRange(i+1, 6).setValue(new Date(0));
@@ -4764,4 +4771,237 @@ function testNotify(d){
     if(/permission|authoriz/i.test(msg)) return {ok:false, error:"The script needs your permission to post to Google Chat: open the Apps Script editor, run authorizeNotifications once and click Allow."};
     return {ok:false, error:msg};
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   TEAM: who is online, live inspections, attendance and chat
+   Every signed-in browser calls "ping" about every 30 s (every 2 min while its tab is hidden).
+   Presence lives in the script cache (one key per user, gone after PRESENCE_TTL).
+   Attendance: one row per user per day in the Attendance tab, flushed at most every ATT_FLUSH_MS.
+   Chat: one row per message in the Chat tab; the newest CHAT_KEEP are also kept in the cache.
+   Admins can read every conversation; the chat panel says so.
+   ═══════════════════════════════════════════════════════════════════════ */
+var PRESENCE_TTL  = 150;            // seconds a ping keeps someone online
+var ATT_FLUSH_MS  = 5 * 60 * 1000;  // write attendance to the sheet at most this often per user
+var ATT_GAP_MS    = 3 * 60 * 1000;  // longer gaps between pings do not count as active time
+var CHAT_KEEP     = 300;
+var CHAT_MAX_LEN  = 1000;
+var ATT_HDR  = ["Date","Username","Name","First_Seen","Last_Seen","Active_Minutes"];
+var CHAT_HDR = ["ID","Time","From","From_Name","To","Text"];
+
+function teamTz_(){ return Session.getScriptTimeZone(); }
+function teamDay_(d){ return Utilities.formatDate(d || new Date(), teamTz_(), "yyyy-MM-dd"); }
+function teamClock_(ms){ return Utilities.formatDate(new Date(ms), teamTz_(), "HH:mm"); }
+function teamUsers_(){
+  var c = CacheService.getScriptCache(), hit = c.get("c_team_users");
+  if(hit) return JSON.parse(hit);
+  var v = getOrCreateSheet("Users", []).getDataRange().getValues(), out = [];
+  for(var i = 1; i < v.length; i++){
+    var u = String(v[i][0] || "").trim(); if(!u) continue;
+    out.push({u: u, n: String(v[i][3] || u), role: String(v[i][2]).toLowerCase() === "admin" ? "admin" : "inspector"});
+  }
+  c.put("c_team_users", JSON.stringify(out), 600);
+  return out;
+}
+function presenceKey_(u){ return "pr_" + sha256_(String(u).toLowerCase()).slice(0, 24); }
+function readPresence_(){
+  var users = teamUsers_(), keys = users.map(function(x){ return presenceKey_(x.u); });
+  var got = keys.length ? CacheService.getScriptCache().getAll(keys) : {}, now = Date.now(), out = [];
+  users.forEach(function(x, i){
+    var raw = got[keys[i]]; if(!raw) return;
+    var p = JSON.parse(raw); if(now - p.last > PRESENCE_TTL * 1000) return;
+    p.ago = Math.round((now - p.last) / 1000); out.push(p);
+  });
+  out.sort(function(a, b){ return a.n.localeCompare(b.n); });
+  return out;
+}
+
+/* attendance */
+function attSheet_(){ return getOrCreateSheet("Attendance", ATT_HDR); }
+function attFindRow_(sh, day, u){
+  var last = sh.getLastRow(); if(last < 2) return 0;
+  var from = Math.max(2, last - 400), v = sh.getRange(from, 1, last - from + 1, 2).getValues();
+  for(var i = v.length - 1; i >= 0; i--){
+    var d = v[i][0] instanceof Date ? teamDay_(v[i][0]) : String(v[i][0]);
+    if(d === day && String(v[i][1]) === u) return from + i;
+  }
+  return 0;
+}
+function attTouch_(s, away){
+  var c = CacheService.getScriptCache(), k = "att_" + presenceKey_(s.username), now = Date.now(), day = teamDay_();
+  var a = null; try{ a = JSON.parse(c.get(k) || "null"); }catch(e){}
+  if(!a || a.d !== day){
+    a = {d: day, first: now, last: now, mins: 0, wrote: 0};
+    // the cache may have been cleared during the day: keep what the sheet already has
+    try{
+      var sh = attSheet_(), r = attFindRow_(sh, day, s.username);
+      if(r){ var v = sh.getRange(r, 1, 1, 6).getValues()[0];
+        if(v[3] instanceof Date) a.first = v[3].getTime();
+        a.mins = Number(v[5]) || 0; a.wrote = now; }
+    }catch(e){}
+  } else {
+    var gap = now - a.last;
+    if(!away && gap > 0 && gap <= ATT_GAP_MS) a.mins += gap / 60000;
+    a.last = now;
+  }
+  if(now - a.wrote >= ATT_FLUSH_MS){
+    var lock = LockService.getScriptLock();
+    if(lock.tryLock(3000)){
+      try{
+        var sh2 = attSheet_(), row = attFindRow_(sh2, day, s.username);
+        var vals = [day, s.username, s.name || s.username, new Date(a.first), new Date(a.last), Math.round(a.mins)];
+        if(row) sh2.getRange(row, 1, 1, 6).setValues([vals]); else sh2.appendRow(vals);
+        a.wrote = now;
+      } finally { lock.releaseLock(); }
+    }
+  }
+  c.put(k, JSON.stringify(a), 21600);
+}
+
+/* chat */
+function chatSheet_(){ return getOrCreateSheet("Chat", CHAT_HDR); }
+function chatRecent_(){
+  var c = CacheService.getScriptCache(), hit = c.get("chat_recent");
+  if(hit) return JSON.parse(hit);
+  var sh = chatSheet_(), last = sh.getLastRow(), out = [];
+  if(last >= 2){
+    var from = Math.max(2, last - CHAT_KEEP + 1);
+    sh.getRange(from, 1, last - from + 1, 6).getValues().forEach(function(r){
+      if(r[0] === "" || r[0] == null) return;
+      out.push({id: Number(r[0]), t: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])), f: String(r[2]), fn: String(r[3]), to: String(r[4]), x: String(r[5])});
+    });
+  }
+  try{ c.put("chat_recent", JSON.stringify(out), 21600); }catch(e){}
+  return out;
+}
+function chatMine_(m, me){ return m.to === "all" || m.to === me || m.f === me; }
+function chatPeer_(m, me){ return m.to === "all" ? "all" : (m.f === me ? m.to : m.f); }
+function chatReadMap_(me){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty("chatread_" + presenceKey_(me)) || "{}"); }catch(e){ return {}; } }
+function chatUnread_(me, recent){
+  var rd = chatReadMap_(me), out = {};
+  recent.forEach(function(m){
+    if(m.f === me || !chatMine_(m, me)) return;
+    var p = chatPeer_(m, me); if(m.id > (Number(rd[p]) || 0)) out[p] = (out[p] || 0) + 1;
+  });
+  return out;
+}
+
+/* actions */
+function ping(d){
+  var s = d._session, me = s.username, c = CacheService.getScriptCache(), now = Date.now();
+  if(d.gone){ c.remove(presenceKey_(me)); return {ok:true}; }
+  var prev = null; try{ prev = JSON.parse(c.get(presenceKey_(me)) || "null"); }catch(e){}
+  var lot = String(d.lot || "").slice(0, 120), batch = String(d.batch || "").slice(0, 80);
+  var p = {u: me, n: s.name || me, role: s.role, page: String(d.page || "").slice(0, 40), batch: batch, lot: lot,
+           filled: Math.max(0, Math.min(999, Number(d.filled) || 0)), total: Math.max(0, Math.min(999, Number(d.total) || 0)),
+           away: !!d.away, last: now,
+           since: prev && prev.lot === lot ? prev.since : now,
+           on: prev && now - prev.last <= PRESENCE_TTL * 1000 ? prev.on : now};
+  c.put(presenceKey_(me), JSON.stringify(p), 21600);
+  try{ attTouch_(s, !!d.away); }catch(e){ console.error("attendance: " + e); }
+  var recent = chatRecent_(), sinceId = Number(d.since) || 0;
+  var msgs = recent.filter(function(m){ return m.id > sinceId && chatMine_(m, me); }).slice(-100);
+  return {ok:true, now: now, online: readPresence_().map(function(x){
+            return {u:x.u, n:x.n, role:x.role, page:x.page, batch:x.batch, lot:x.lot, filled:x.filled, total:x.total, away:x.away, ago:x.ago, since:x.since, on:x.on};
+          }),
+          people: teamUsers_().map(function(x){ return {u:x.u, n:x.n, role:x.role}; }),
+          msgs: msgs, lastId: recent.length ? recent[recent.length - 1].id : 0, unread: chatUnread_(me, recent)};
+}
+function chatSend(d){
+  var s = d._session, me = s.username;
+  var text = String(d.text || "").replace(/\r/g, "").trim();
+  if(!text) return {ok:false, error:"Type a message first."};
+  if(text.length > CHAT_MAX_LEN) return {ok:false, error:"Messages are limited to " + CHAT_MAX_LEN + " characters."};
+  var to = String(d.to || "").trim();
+  if(to !== "all"){
+    var who = teamUsers_().filter(function(x){ return x.u === to; })[0];
+    if(!who) return {ok:false, error:"That person is not a portal user."};
+    if(to === me) return {ok:false, error:"Choose someone else to message."};
+  }
+  if(!rateOk_("chat_" + presenceKey_(me), 20, 60)) return {ok:false, error:"Too many messages. Wait a moment."};
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try{
+    var sh = chatSheet_(), last = sh.getLastRow(), id = 1;
+    if(last >= 2){ var prevId = Number(sh.getRange(last, 1).getValue()); id = (prevId || last - 1) + 1; }
+    var now = new Date();
+    sh.appendRow([id, now, me, safe_(s.name || me, 80), to, safe_(text, CHAT_MAX_LEN)]);
+    var m = {id: id, t: now.getTime(), f: me, fn: s.name || me, to: to, x: String(safe_(text, CHAT_MAX_LEN))};
+    var recent = chatRecent_(); recent.push(m); if(recent.length > CHAT_KEEP) recent = recent.slice(-CHAT_KEEP);
+    try{ CacheService.getScriptCache().put("chat_recent", JSON.stringify(recent), 21600); }catch(e){ CacheService.getScriptCache().remove("chat_recent"); }
+    return {ok:true, msg: m};
+  } finally { lock.releaseLock(); }
+}
+function chatRead(d){
+  var me = d._session.username, peer = String(d.peer || ""), id = Number(d.id) || 0;
+  if(!peer || !id) return {ok:true};
+  var props = PropertiesService.getScriptProperties(), k = "chatread_" + presenceKey_(me), rd = chatReadMap_(me);
+  if(id > (Number(rd[peer]) || 0)){ rd[peer] = id; props.setProperty(k, JSON.stringify(rd)); }
+  return {ok:true};
+}
+function chatRows_(filter, limit){
+  var sh = chatSheet_(), last = sh.getLastRow(), out = [];
+  if(last < 2) return out;
+  sh.getRange(2, 1, last - 1, 6).getValues().forEach(function(r){
+    if(r[0] === "" || r[0] == null) return;
+    var m = {id: Number(r[0]), t: r[1] instanceof Date ? r[1].getTime() : Number(new Date(r[1])), f: String(r[2]), fn: String(r[3]), to: String(r[4]), x: String(r[5])};
+    if(filter(m)) out.push(m);
+  });
+  return limit ? out.slice(-limit) : out;
+}
+/** Older messages of one conversation (the panel gets new ones from ping). */
+function chatHistory(d){
+  var me = d._session.username, peer = String(d.peer || "");
+  if(!peer) return {ok:false, error:"Choose a conversation."};
+  var before = Number(d.before) || Infinity;
+  var msgs = chatRows_(function(m){
+    if(m.id >= before) return false;
+    return peer === "all" ? m.to === "all" : ((m.f === me && m.to === peer) || (m.f === peer && m.to === me));
+  }, 100);
+  return {ok:true, msgs: msgs};
+}
+/* admin: conversations, one thread, attendance */
+function teamChats(d){
+  var a = String(d.a || ""), b = String(d.b || "");
+  if(a){
+    var msgs = chatRows_(function(m){
+      if(a === "all") return m.to === "all";
+      return (m.f === a && m.to === b) || (m.f === b && m.to === a);
+    }, 500);
+    return {ok:true, msgs: msgs};
+  }
+  var convs = {}, names = {};
+  teamUsers_().forEach(function(x){ names[x.u] = x.n; });
+  chatRows_(function(){ return true; }).forEach(function(m){
+    var k = m.to === "all" ? "all" : [m.f, m.to].sort().join("|");
+    var cv = convs[k] || (convs[k] = {a: m.to === "all" ? "all" : [m.f, m.to].sort()[0], b: m.to === "all" ? "" : [m.f, m.to].sort()[1], count: 0, last: 0, lastText: ""});
+    cv.count++; if(m.t >= cv.last){ cv.last = m.t; cv.lastText = String(m.x).slice(0, 120); cv.lastFrom = m.fn; }
+  });
+  var list = Object.keys(convs).map(function(k){ var cv = convs[k]; cv.an = cv.a === "all" ? "Everyone" : (names[cv.a] || cv.a); cv.bn = cv.b ? (names[cv.b] || cv.b) : ""; return cv; });
+  list.sort(function(x, y){ return y.last - x.last; });
+  return {ok:true, conversations: list};
+}
+function teamAttendance(d){
+  var from = String(d.from || ""), to = String(d.to || "");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return {ok:false, error:"Choose a date range."};
+  var rows = [];
+  var v = attSheet_().getDataRange().getValues();
+  for(var i = 1; i < v.length; i++){
+    var day = v[i][0] instanceof Date ? teamDay_(v[i][0]) : String(v[i][0]);
+    if(day < from || day > to) continue;
+    rows.push({day: day, u: String(v[i][1]), n: String(v[i][2]),
+               first: v[i][3] instanceof Date ? teamClock_(v[i][3].getTime()) : String(v[i][3]),
+               last:  v[i][4] instanceof Date ? teamClock_(v[i][4].getTime()) : String(v[i][4]),
+               mins: Number(v[i][5]) || 0, lots: 0, samples: 0});
+  }
+  // lots submitted per person per day, from the lot history
+  var hs = getSpreadsheet().getSheetByName("LotHistory"), lotsBy = {};
+  if(hs){ hs.getDataRange().getValues().slice(1).forEach(function(r){
+    if(!(r[0] instanceof Date)) return;
+    var day = teamDay_(r[0]); if(day < from || day > to) return;
+    if(["Passed","Hold","Failed"].indexOf(String(r[4])) < 0) return;
+    var k = day + "|" + String(r[6]); lotsBy[k] = (lotsBy[k] || 0) + 1;
+  }); }
+  rows.forEach(function(r){ r.lots = lotsBy[r.day + "|" + r.n] || 0; });
+  rows.sort(function(x, y){ return x.day < y.day ? 1 : x.day > y.day ? -1 : x.n.localeCompare(y.n); });
+  return {ok:true, rows: rows, online: readPresence_()};
 }

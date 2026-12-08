@@ -1233,6 +1233,58 @@ body{font-feature-settings:"cv11","ss01";letter-spacing:-.003em}
 .theme-dark .cat-chip{color:#C7CEFF}
 .cat-tbl .field{min-height:34px;padding:5px 8px;font-size:13px}
 .req{color:var(--color-danger);margin-left:2px}
+/* ── team: online, live inspection, chat ── */
+#teamDock{position:fixed;right:18px;bottom:18px;z-index:60;font-family:var(--font-ui)}
+#teamDock.raise{bottom:92px}
+.td-fab{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px 0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);box-shadow:var(--shadow-2);cursor:pointer;font:600 13px var(--font-ui);position:relative}
+.td-fab:hover{border-color:var(--ink)}
+.td-fab .dot{width:8px;height:8px;border-radius:50%;background:var(--color-ok,#22c55e);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-ok,#22c55e) 25%,transparent)}
+.td-badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--color-danger-solid);color:#fff;font:700 11px/20px var(--font-ui);text-align:center}
+.td-panel{position:absolute;right:0;bottom:54px;width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line-strong);border-radius:14px;box-shadow:var(--shadow-2);overflow:hidden}
+.td-head{display:flex;align-items:center;gap:6px;padding:10px 10px 0 12px;border-bottom:1px solid var(--line)}
+.td-tab{border:0;background:none;color:var(--ink-2);font:600 13px var(--font-ui);padding:8px 10px 10px;cursor:pointer;border-bottom:2px solid transparent;position:relative}
+.td-tab.on{color:var(--ink);border-bottom-color:var(--color-brand)}
+.td-tab .n{display:inline-block;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:9px;background:var(--color-danger-solid);color:#fff;font:700 10.5px/18px var(--font-ui)}
+.td-x{margin-left:auto;border:0;background:none;color:var(--ink-2);cursor:pointer;padding:6px;border-radius:8px}
+.td-x:hover{background:var(--sunk)}
+.td-body{flex:1;overflow:auto;padding:6px 0}
+.td-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px;border:0;background:none;text-align:left;color:var(--ink);cursor:pointer;font:inherit}
+.td-row:hover{background:var(--sunk)}
+.td-av{flex:0 0 32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--color-brand-soft);color:var(--color-brand-strong,var(--color-brand));font:700 12px var(--font-ui);position:relative}
+.td-av i{position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;border:2px solid var(--panel);background:var(--ink-3)}
+.td-av i.on{background:var(--color-ok,#22c55e)}.td-av i.away{background:var(--color-warn)}
+.td-who{flex:1;min-width:0}.td-who b{display:block;font-size:13.5px;font-weight:600}
+.td-who span{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.td-who span.live{color:var(--pass);font-weight:600}
+.td-cnt{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--color-danger-solid);color:#fff;font:700 11px/20px var(--font-ui);text-align:center}
+.td-sec{padding:10px 14px 4px;font:700 11px var(--font-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.td-empty{padding:18px 14px;color:var(--ink-2);font-size:13px}
+.td-thead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.td-thead b{font-size:13.5px}.td-thead span{font-size:12px;color:var(--ink-2)}
+.td-msgs{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.td-m{max-width:82%;padding:7px 10px;border-radius:12px;background:var(--sunk);font-size:13.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word;align-self:flex-start}
+.td-m.me{align-self:flex-end;background:var(--color-brand);color:var(--color-on-brand,#fff)}
+.td-m small{display:block;font-size:10.5px;opacity:.75;margin-top:2px}
+.td-m .from{display:block;font-size:11px;font-weight:700;opacity:.8;margin-bottom:1px}
+.td-day{align-self:center;font-size:11px;color:var(--ink-3);margin:6px 0 2px}
+.td-send{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.td-send textarea{flex:1;resize:none;height:40px;max-height:110px;padding:9px 10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--paper,var(--panel));color:var(--ink);font:14px var(--font-ui)}
+.td-note{padding:0 12px 8px;font-size:11px;color:var(--ink-3)}
+.lot-tile.live{outline:2px solid var(--pass);outline-offset:1px;position:relative}
+.lot-tile .lt-live{position:absolute;top:3px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--pass);animation:tdPulse 1.6s infinite}
+@keyframes tdPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pass) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.live-note{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--pass-bg);border:1px solid var(--pass-line);color:var(--pass);font-size:13px;font-weight:600}
+.live-note:empty{display:none}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.tm-card{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.tm-conv{display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:12px;min-height:420px}
+.tm-conv .list{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:560px}
+.tm-conv .thread{border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;max-height:560px}
+.tm-conv .row{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);cursor:pointer;font:inherit}
+.tm-conv .row.on,.tm-conv .row:hover{background:var(--sunk)}
+.tm-conv .row b{font-size:13.5px}.tm-conv .row span{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:760px){.tm-conv{grid-template-columns:1fr}#teamDock{right:12px;bottom:12px}.td-fab span.lbl{display:none}}
+@media print{#teamDock{display:none}}
 </style>
 </head>
 <body>
@@ -1607,6 +1659,7 @@ function render(){
     const overlays=user&&!activeLot&&!activeBom&&!activeRework&&!activeFai?buildDrawer():'';
     document.getElementById('app').innerHTML=buildPage()+overlays+(user?buildDialog():'');
     bindEvents(); if(user){ bindQuality(); bindDialog(); bindAnalytics(); }
+    try{ tmAfterRender(); }catch(e){ console.error(e); }
   }
   finally{ rendering=false; }
 }
@@ -1677,7 +1730,7 @@ const MODULES=[
 const PAGE_MODULE={create:'createbatch',models:'models',faispec:'models',data:'data',reports:'reports',bom:'bommgmt'};
 function isAdminUser(){ return !!user&&user.role==='admin'; }
 function can(k){ if(isAdminUser()) return true; if(!user) return false; const a=Array.isArray(user.access)?user.access:['bomverify','fai','sampling']; return a.includes(k); }
-function pageAllowed(p){ if(p==='users'||p==='notify') return isAdminUser(); const m=PAGE_MODULE[p]; return !m||can(m); }
+function pageAllowed(p){ if(p==='users'||p==='notify'||p==='team') return isAdminUser(); const m=PAGE_MODULE[p]; return !m||can(m); }
 const PAGE_INFO={
   home:{t:'Overview'},
   batches:{t:'Batches and lots',d:'Pick a batch, then a lot. Each batch runs BOM verification, then FAI, then sampling.'},
@@ -1688,6 +1741,7 @@ const PAGE_INFO={
   faispec:{t:'FAI specification',d:'Check items and limits of the FAI report for each model. Inspections are judged against these values; changes apply to new and edited reports.'},
   account:{t:'Change your password',d:'Use at least 8 characters. Other devices signed in to your account are signed out.'},
   reports:{t:'Reports',d:'Download every inspection record, or open the batch summary.'},
+  team:{t:'Team and attendance',d:'Who is online and what they are doing, daily attendance, and all chats.'},
   notify:{t:'Notifications',d:'Updates from the portal posted to a Google Chat space, plus a daily summary.'}
 };
 function routeFromHash(){
@@ -1767,7 +1821,7 @@ function navModel(){
   if(pageAllowed('reports')) q.push(['reports','Reports','chart']);
   if(q.length) g.push({t:'Quality',items:q});
   if(can('bommgmt')) g.push({t:'BOM',items:[['bom','BOM home','layers']].concat(BOM_TOOLS[0].items.map(x=>['bom/'+x.k,x.t,{parts:'part',ecn:'ecn',compare:'compare',view:'link'}[x.k]]))});
-  const adm=[['create','Create a batch','plus'],['models','Models and black dot','cpu'],['faispec','FAI specification','spec'],['data','Data records','db'],['users','Users and access','users'],['notify','Notifications','bell']].filter(([r])=>pageAllowed(r));
+  const adm=[['create','Create a batch','plus'],['models','Models and black dot','cpu'],['faispec','FAI specification','spec'],['data','Data records','db'],['users','Users and access','users'],['team','Team and attendance','pulse'],['notify','Notifications','bell']].filter(([r])=>pageAllowed(r));
   if(adm.length) g.push({t:isAdminUser()?'Admin':'Manage',items:adm});
   return g;
 }
@@ -2771,6 +2825,7 @@ function buildDashboard(){
   if(page==='data'&&can('data')) return shell(pageHead('data')+`<div class="rv" style="--i:1">${buildDataPanel()}</div>`);
   if(isAdmin&&page==='users') return shell(pageHead('users')+buildUsersCard());
   if(isAdmin&&page==='notify') return shell(pageHead('notify')+buildNotifyCard());
+  if(isAdmin&&page==='team') return shell(pageHead('team')+buildTeamPage());
   if(page==='account') return shell(pageHead('account')+buildAccountCard());
   if(page==='faispec'&&can('models')) return shell(pageHead('faispec')+buildFaiSpecPage());
   if(page==='reports'&&can('reports')) return shell(pageHead('reports')+buildReportsCard());
@@ -3904,7 +3959,7 @@ function buildLotDetail(lot,isAdmin){
   const round=lot.round||1;
   let h=`<section class="lot-detail" aria-label="${esc(lot.lotNumber)} details">
     <div class="ld-head">
-      <div><div class="ld-title">${esc(lot.lotNumber)}</div><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${lotBadge(lot)}${holdsBadge(lot)}${draft?`<span class="badge badge-open">Draft, ${draft.samples.filter(s=>s.serial).length} of ${draft.samples.length} samples</span>`:''}</div></div>
+      <div><div class="ld-title">${esc(lot.lotNumber)}</div><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${lotBadge(lot)}${holdsBadge(lot)}${draft?`<span class="badge badge-open">Draft, ${draft.samples.filter(s=>s.serial).length} of ${draft.samples.length} samples</span>`:''}</div><div class="live-note" data-live="${esc(key)}"></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${canInspect&&samplingLocked(lot.batchName)?`<span class="text-muted">Sampling starts after BOM verification passes</span>`:''}
         ${canInspect&&!samplingLocked(lot.batchName)&&earlierOpen(lot)?`<span class="text-muted">Lots are inspected in sequence: inspect ${esc(earlierOpen(lot).lotNumber)} first</span>`:''}
@@ -5228,6 +5283,8 @@ function bindEvents(){
       const lot=batches[ri];
       if(samplingLocked(lot.batchName)){ toast('Sampling starts after BOM verification passes for this batch','err'); return; }
       if(!inspectable(lot)){ toast(lot.status==='Hold'?'This lot is on hold. Record the rework first.':'This lot is not open for inspection','err'); return; }
+      const busyBy=tmBusyLot(lot);
+      if(busyBy){ toast(`${busyBy.n} is inspecting ${lot.lotNumber} right now. Choose another lot or message them.`,'err'); return; }
       const prevOpen=earlierOpen(lot);
       if(prevOpen){ toast(`Lots are inspected in sequence. Inspect ${prevOpen.lotNumber} first.`,'err'); return; }
       const spec=getModel(lot.model);
@@ -5771,6 +5828,257 @@ function showSummary(){
   document.getElementById('app').classList.add('hidden');
   document.getElementById('summaryScreen').classList.remove('hidden');
 }
+
+// ═══════════════════════════════════════════════════════════
+// TEAM: who is online, live inspections, chat, attendance (admin)
+// The browser pings every 30 s (2 min while the tab is hidden). The floating Team button lives
+// outside #app so a page re-render never wipes a message being typed.
+// ═══════════════════════════════════════════════════════════
+const team={online:[],people:[],msgs:[],lastId:0,unread:{},open:false,tab:'online',peer:null,draft:{},timer:null,busy:false,started:false,loadedPeer:{},skew:0,ctxKey:'',sending:false};
+const tmAdm={tab:'online',from:'',to:'',att:null,convs:null,sel:null,thread:null,loading:false,error:''};
+function tmInit(n){ return String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'?'; }
+function tmShortLot(l){ const m=String(l||'').match(/(Lot\s+\d+)\s*$/i); return m?m[1]:String(l||''); }
+function tmNow(){ return Date.now()+team.skew; }
+function tmContext(){
+  if(activeLot) return {page:'inspection',batch:activeLot.batchName,lot:activeLot.lotNumber,filled:(samples||[]).filter(s=>s&&s.serial).length,total:(samples||[]).length};
+  if(activeRework&&activeRework.lot) return {page:'rework',batch:activeRework.lot.batchName,lot:activeRework.lot.lotNumber};
+  if(activeFai) return {page:'fai',batch:(activeFai.lot&&(activeFai.lot.batchName||activeFai.lot.name))||''};
+  if(activeBom) return {page:'bomverify',batch:activeBom.batch||''};
+  return {page:page||'home'};
+}
+function tmStatus(p){
+  if(p.page==='inspection'&&p.lot) return {live:true,t:`Inspecting ${p.batch} ${tmShortLot(p.lot)}${p.total?` · ${p.filled}/${p.total} samples`:''}`};
+  if(p.page==='rework') return {t:`Recording rework, ${p.batch} ${tmShortLot(p.lot)}`};
+  if(p.page==='fai') return {t:`FAI inspection${p.batch?', '+p.batch:''}`};
+  if(p.page==='bomverify') return {t:`BOM verification${p.batch?', '+p.batch:''}`};
+  const i=PAGE_INFO[p.page]; return {t:p.page==='home'?'On the dashboard':(i&&i.t?`On ${i.t}`:'Online')};
+}
+function tmPeerOf(m){ return m.to==='all'?'all':(m.f===user.username?m.to:m.f); }
+function tmLiveMap(){ const m={}; team.online.forEach(p=>{ if(p.page==='inspection'&&p.lot) m[p.batch+'||'+p.lot]=p; }); return m; }
+function tmName(u){ return u==='all'?'Everyone':((team.people.find(x=>x.u===u)||{}).n||u); }
+
+async function tmPing(){
+  if(!API||!user||!session||team.busy) return;
+  team.busy=true;
+  try{
+    const ctx=tmContext(), first=!team.lastId&&!team.started2;
+    const r=await api('ping',Object.assign({},ctx,{away:document.visibilityState==='hidden',since:team.lastId}));
+    if(!r||!r.ok||!user) return;
+    team.started2=true;
+    team.skew=(r.now||Date.now())-Date.now();
+    team.online=r.online||[]; team.people=r.people||team.people; team.unread=r.unread||{};
+    const fresh=(r.msgs||[]).filter(m=>!team.msgs.some(x=>x.id===m.id));
+    if(fresh.length){
+      team.msgs=team.msgs.concat(fresh).sort((a,b)=>a.id-b.id);
+      if(!first) fresh.filter(m=>m.f!==user.username).forEach(m=>{
+        const p=tmPeerOf(m), looking=team.open&&team.tab==='chat'&&team.peer===p&&document.visibilityState==='visible';
+        if(!looking) toast(`💬 ${m.fn}${m.to==='all'?' (everyone)':''}: ${m.x.length>70?m.x.slice(0,70)+'…':m.x}`);
+      });
+    }
+    team.lastId=Math.max(team.lastId,r.lastId||0);
+    if(team.open&&team.tab==='chat'&&team.peer) tmMarkRead(team.peer);
+    tmRenderDock(); tmPaintLive(); if(page==='team'&&!activeLot) tmPaintAdminOnline();
+  } finally { team.busy=false; }
+}
+function tmSchedule(){ clearTimeout(team.timer); team.timer=setTimeout(async()=>{ await tmPing(); tmSchedule(); }, document.visibilityState==='hidden'?120000:30000); }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') tmPing(); tmSchedule(); });
+
+function tmAfterRender(){
+  if(!user){ if(team.started){ Object.assign(team,{online:[],people:[],msgs:[],lastId:0,unread:{},open:false,peer:null,draft:{},started:false,started2:false,loadedPeer:{},ctxKey:''}); Object.assign(tmAdm,{att:null,convs:null,sel:null,thread:null}); } tmRenderDock(); return; }
+  if(!team.started){ team.started=true; tmPing(); tmSchedule(); }
+  const c=tmContext(), k=[c.page,c.batch||'',c.lot||''].join('|');
+  if(k!==team.ctxKey){ team.ctxKey=k; clearTimeout(team.ctxT); team.ctxT=setTimeout(tmPing,800); }
+  tmRenderDock(); tmPaintLive();
+  if(page==='team'&&!activeLot&&user.role==='admin') tmAdminLoad();
+}
+
+/* floating dock */
+function tmDockEl(){
+  let d=document.getElementById('teamDock');
+  if(!d){
+    d=document.createElement('div'); d.id='teamDock'; document.body.appendChild(d);
+    d.addEventListener('click',tmDockClick);
+    d.addEventListener('keydown',e=>{
+      if(e.target.id==='tdInput'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); tmSend(); }
+      else if(e.key==='Escape'&&team.open){ team.open=false; tmRenderDock(); d.querySelector('.td-fab')?.focus(); }
+    });
+    d.addEventListener('input',e=>{ if(e.target.id==='tdInput') team.draft[team.peer]=e.target.value; });
+  }
+  return d;
+}
+function tmRenderDock(){
+  const d=tmDockEl();
+  if(!user||!API){ d.innerHTML=''; return; }
+  d.classList.toggle('raise',!!(activeLot||activeBom||activeRework||activeFai));
+  const n=Math.max(1,team.online.length), unread=Object.values(team.unread).reduce((a,b)=>a+(b||0),0);
+  const inp=document.getElementById('tdInput'), focused=!!inp&&document.activeElement===inp, caret=focused?inp.selectionStart:null;
+  const sc=d.querySelector('.td-msgs'), atBottom=!sc||sc.scrollHeight-sc.scrollTop-sc.clientHeight<40, st=sc?sc.scrollTop:0;
+  const bodySc=d.querySelector('.td-body'), bst=bodySc?bodySc.scrollTop:0;
+  d.innerHTML=(team.open?tmPanel():'')+`<button class="td-fab" type="button" data-td="toggle" aria-expanded="${team.open}" aria-label="Team: ${n} online${unread?`, ${unread} unread messages`:''}"><span class="dot"></span>${ico('users')}<span>${n}</span><span class="lbl">online</span>${unread?`<span class="td-badge">${unread}</span>`:''}</button>`;
+  const ni=document.getElementById('tdInput');
+  if(ni){ ni.value=team.draft[team.peer]||''; if(focused){ ni.focus(); try{ ni.setSelectionRange(caret,caret); }catch(e){} } }
+  const ns=d.querySelector('.td-msgs'); if(ns) ns.scrollTop=atBottom?ns.scrollHeight:st;
+  const nb=d.querySelector('.td-body'); if(nb) nb.scrollTop=bst;
+}
+function tmPanel(){
+  const un=Object.values(team.unread).reduce((a,b)=>a+(b||0),0);
+  const head=`<div class="td-head"><button class="td-tab ${team.tab==='online'?'on':''}" type="button" data-td="tab" data-v="online">Online</button><button class="td-tab ${team.tab==='chat'?'on':''}" type="button" data-td="tab" data-v="chat">Chat${un?`<span class="n">${un}</span>`:''}</button><button class="td-x" type="button" data-td="toggle" aria-label="Close">${ico('x')}</button></div>`;
+  if(team.tab==='online') return `<div class="td-panel" role="dialog" aria-label="Who is online">${head}<div class="td-body">${tmOnlineList()}</div></div>`;
+  if(team.peer) return `<div class="td-panel" role="dialog" aria-label="Chat with ${esc(tmName(team.peer))}">${head}${tmThread()}</div>`;
+  return `<div class="td-panel" role="dialog" aria-label="Chats">${head}<div class="td-body">${tmConvList()}</div></div>`;
+}
+function tmOnlineList(){
+  const on=team.online;
+  if(!on.length) return `<div class="td-empty">Checking who is online…</div>`;
+  const now=tmNow();
+  const row=p=>{ const s=tmStatus(p), me=p.u===user.username, mins=Math.max(0,Math.round((now-(p.since||now))/60000));
+    return `<button class="td-row" type="button" data-td="chatWith" data-u="${esc(p.u)}" ${me?'disabled':''}><span class="td-av">${esc(tmInit(p.n))}<i class="${p.away?'away':'on'}"></i></span><span class="td-who"><b>${esc(p.n)}${me?' (you)':''}</b><span class="${s.live?'live':''}">${esc(s.t)}${s.live?` · for ${mins} min`:''}${p.away?' · away':''}</span></span></button>`; };
+  const live=on.filter(p=>tmStatus(p).live), rest=on.filter(p=>!tmStatus(p).live);
+  return (live.length?`<div class="td-sec">Inspecting now · ${live.length}</div>`+live.map(row).join(''):'')+`<div class="td-sec">Online · ${on.length}</div>`+rest.map(row).join('');
+}
+function tmConvList(){
+  const onSet=new Set(team.online.map(p=>p.u));
+  const lastOf={}; team.msgs.forEach(m=>{ lastOf[tmPeerOf(m)]=m; });
+  const rows=[{u:'all',n:'Everyone'}].concat(team.people.filter(p=>p.u!==user.username));
+  rows.sort((a,b)=>{ if(a.u==='all') return -1; if(b.u==='all') return 1;
+    const la=lastOf[a.u]?lastOf[a.u].id:0, lb=lastOf[b.u]?lastOf[b.u].id:0; if(la!==lb) return lb-la;
+    const oa=onSet.has(a.u)?1:0, ob=onSet.has(b.u)?1:0; if(oa!==ob) return ob-oa; return a.n.localeCompare(b.n); });
+  return rows.map(p=>{ const lm=lastOf[p.u], n=team.unread[p.u]||0;
+    const sub=lm?(lm.f===user.username?'You: ':(p.u==='all'?lm.fn+': ':''))+lm.x:(p.u==='all'?'Message everyone':onSet.has(p.u)?'Online':'Offline');
+    return `<button class="td-row" type="button" data-td="open" data-u="${esc(p.u)}"><span class="td-av">${p.u==='all'?ico('users'):esc(tmInit(p.n))}${p.u==='all'?'':`<i class="${onSet.has(p.u)?'on':''}"></i>`}</span><span class="td-who"><b>${esc(p.n)}</b><span>${esc(sub)}</span></span>${n?`<span class="td-cnt">${n}</span>`:''}</button>`; }).join('');
+}
+function tmMsgsHtml(msgs,meU,group){
+  let lastDay='';
+  return msgs.map(m=>{ const d=new Date(m.t), day=d.toLocaleDateString([],{day:'2-digit',month:'short',year:'numeric'}), me=m.f===meU;
+    const sep=day!==lastDay?`<div class="td-day">${esc(day)}</div>`:''; lastDay=day;
+    return sep+`<div class="td-m ${me?'me':''}">${!me&&group?`<span class="from">${esc(m.fn)}</span>`:''}${esc(m.x)}<small>${d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></div>`; }).join('');
+}
+function tmThread(){
+  const p=team.peer, name=tmName(p), on=team.online.find(x=>x.u===p);
+  const msgs=team.msgs.filter(m=>tmPeerOf(m)===p);
+  const more=team.loadedPeer[p]&&team.loadedPeer[p].more;
+  return `<div class="td-thead"><button class="td-x" type="button" style="margin:0;transform:scaleX(-1)" data-td="back" aria-label="Back to chats">${ico('arrow')}</button><div><b>${esc(name)}</b><br><span>${p==='all'?'Everyone in the portal':on?esc(tmStatus(on).t):'Offline'}</span></div></div>
+    <div class="td-msgs" aria-live="polite">${more?`<button class="btn btn-ghost btn-sm" type="button" data-td="older" style="align-self:center">Older messages</button>`:''}${msgs.length?tmMsgsHtml(msgs,user.username,p==='all'):`<div class="td-empty">No messages yet.</div>`}</div>
+    <div class="td-send"><textarea id="tdInput" rows="1" maxlength="1000" placeholder="Message ${esc(name)}" aria-label="Message to ${esc(name)}"></textarea><button class="btn btn-primary btn-sm" type="button" data-td="send">Send</button></div>
+    <div class="td-note">Enter to send, Shift+Enter for a new line. Admins can read all chats.</div>`;
+}
+async function tmDockClick(e){
+  const b=e.target.closest('[data-td]'); if(!b) return;
+  const a=b.dataset.td;
+  if(a==='toggle'){ team.open=!team.open; if(team.open&&team.tab==='chat'&&team.peer){ tmMarkRead(team.peer); } tmRenderDock(); if(team.open) tmPing(); return; }
+  if(a==='tab'){ team.tab=b.dataset.v; tmRenderDock(); return; }
+  if(a==='chatWith'||a==='open'){ team.tab='chat'; team.peer=b.dataset.u; tmRenderDock(); tmMarkRead(team.peer); tmLoadPeer(team.peer); setTimeout(()=>document.getElementById('tdInput')?.focus(),0); return; }
+  if(a==='back'){ team.peer=null; tmRenderDock(); return; }
+  if(a==='send'){ tmSend(); return; }
+  if(a==='older'){ tmLoadPeer(team.peer,true); }
+}
+async function tmSend(){
+  const inp=document.getElementById('tdInput'), text=(inp?inp.value:'').trim(), peer=team.peer;
+  if(!text||team.sending||!peer) return;
+  team.sending=true;
+  const r=await api('chatSend',{to:peer,text});
+  team.sending=false;
+  if(!r.ok){ toast(r.error||'Could not send the message','err'); return; }
+  team.draft[peer]='';
+  if(!team.msgs.some(m=>m.id===r.msg.id)) team.msgs.push(r.msg);
+  tmRenderDock(); document.getElementById('tdInput')?.focus();
+}
+function tmMarkRead(p){
+  let id=0; team.msgs.forEach(m=>{ if(tmPeerOf(m)===p&&m.f!==user.username&&m.id>id) id=m.id; });
+  if(!id) return;
+  const had=team.unread[p]; team.unread[p]=0;
+  if(had||!team.readSent||team.readSent[p]!==id){ team.readSent=team.readSent||{}; team.readSent[p]=id; api('chatRead',{peer:p,id}); }
+}
+async function tmLoadPeer(p,older){
+  if(!older&&team.loadedPeer[p]) return;
+  const ids=team.msgs.filter(m=>tmPeerOf(m)===p).map(m=>m.id);
+  const r=await api('chatHistory',Object.assign({peer:p},older&&ids.length?{before:Math.min(...ids)}:{}));
+  if(!r.ok) return;
+  const seen=new Set(team.msgs.map(m=>m.id));
+  team.msgs=team.msgs.concat((r.msgs||[]).filter(m=>!seen.has(m.id))).sort((a,b)=>a.id-b.id);
+  team.loadedPeer[p]={more:(r.msgs||[]).length>=100};
+  tmRenderDock(); tmMarkRead(p);
+}
+
+/* live inspections on lot tiles and lot pages */
+function tmPaintLive(){
+  if(!user) return;
+  const live=tmLiveMap();
+  document.querySelectorAll('.lotTile').forEach(t=>{
+    const l=batches[parseInt(t.getAttribute('data-ri'))]; if(!l) return;
+    const p=live[l.batchName+'||'+l.lotNumber];
+    if(!t.dataset.t0) t.dataset.t0=t.title||'';
+    t.classList.toggle('live',!!p);
+    let dot=t.querySelector('.lt-live');
+    if(p&&!dot){ dot=document.createElement('span'); dot.className='lt-live'; dot.setAttribute('aria-hidden','true'); t.appendChild(dot); }
+    if(!p&&dot) dot.remove();
+    t.title=p?`${l.lotNumber}: being inspected by ${p.n} (${p.filled}/${p.total} samples)`:t.dataset.t0;
+  });
+  document.querySelectorAll('[data-live]').forEach(el=>{
+    const p=live[el.getAttribute('data-live')];
+    el.innerHTML=p?`● Inspection in progress by ${esc(p.u===user.username?'you':p.n)}${p.total?`, ${p.filled} of ${p.total} samples entered`:''}`:'';
+  });
+}
+function tmBusyLot(lot){ const p=tmLiveMap()[lot.batchName+'||'+lot.lotNumber]; return p&&p.u!==user.username?p:null; }
+
+/* admin: Team and attendance page */
+function tmDay(d){ const z=new Date(d.getTime()-d.getTimezoneOffset()*60000); return z.toISOString().slice(0,10); }
+function tmFmtMins(m){ m=Math.round(m||0); return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`; }
+function buildTeamPage(){
+  if(!tmAdm.from){ const t=new Date(); tmAdm.to=tmDay(t); tmAdm.from=tmDay(new Date(t.getTime()-6*864e5)); }
+  const tabs=[['online','Online now'],['att','Attendance'],['chats','Chats']];
+  let body='';
+  if(tmAdm.tab==='online') body=`<div id="tmOnline">${tmAdminOnlineHtml()}</div>`;
+  if(tmAdm.tab==='att'){
+    const rows=tmAdm.att||[];
+    body=`<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
+      <div class="fg" style="margin:0"><label class="lbl" for="tmFrom">From</label><input id="tmFrom" type="date" class="field" value="${esc(tmAdm.from)}"></div>
+      <div class="fg" style="margin:0"><label class="lbl" for="tmTo">To</label><input id="tmTo" type="date" class="field" value="${esc(tmAdm.to)}"></div>
+      <button class="btn btn-primary" type="button" data-tm="attLoad">Show</button>
+      <button class="btn btn-ghost" type="button" data-tm="attXlsx" ${rows.length?'':'disabled'}>${ico('download')} Download Excel</button></div>
+      ${tmAdm.loading?'<p class="text-muted">Loading…</p>':tmAdm.error?`<div class="err">${esc(tmAdm.error)}</div>`:!rows.length?'<p class="text-muted">No attendance in this range. Attendance starts from the day this feature went live.</p>':
+      `<div class="bx-tw"><table class="res-table bx-tbl"><thead><tr><th>Date</th><th>Name</th><th>First seen</th><th>Last seen</th><th class="num">Active time</th><th class="num">Lots inspected</th></tr></thead><tbody>
+        ${rows.map(r=>`<tr><td class="mono">${esc(r.day)}</td><td>${esc(r.n)}</td><td class="mono">${esc(r.first)}</td><td class="mono">${esc(r.last)}</td><td class="num">${esc(tmFmtMins(r.mins))}</td><td class="num">${r.lots}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="text-muted" style="margin-top:8px">First and last seen are the first and last time the portal was open that day. Active time counts only while the portal tab was in front. Lots inspected are lots submitted (pass or hold).</p>`}`;
+  }
+  if(tmAdm.tab==='chats'){
+    const cv=tmAdm.convs;
+    body=cv==null?'<p class="text-muted">Loading…</p>':!cv.length?'<p class="text-muted">No chats yet.</p>':
+      `<div class="tm-conv"><div class="list">${cv.map((c,i)=>`<button class="row ${tmAdm.sel===i?'on':''}" type="button" data-tm="conv" data-i="${i}"><b>${esc(c.a==='all'?'Everyone':c.an+' ↔ '+c.bn)}</b><span>${c.count} message${c.count===1?'':'s'} · ${esc(new Date(c.last).toLocaleString([],{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}</span><span>${esc((c.lastFrom?c.lastFrom+': ':'')+c.lastText)}</span></button>`).join('')}</div>
+       <div class="thread">${tmAdm.sel==null?'<div class="td-empty">Choose a conversation to read it.</div>':tmAdm.thread==null?'<div class="td-empty">Loading…</div>':`<div class="td-msgs">${tmMsgsHtml(tmAdm.thread,cv[tmAdm.sel].a==='all'?'':cv[tmAdm.sel].a,true)}</div><div class="td-note">Read only. Messages on the right are from ${esc(cv[tmAdm.sel].a==='all'?'nobody':cv[tmAdm.sel].an)}.</div>`}</div></div>`;
+  }
+  return `<div class="seg" role="tablist" style="display:flex;gap:6px;margin-bottom:14px">${tabs.map(([k,l])=>`<button class="btn ${tmAdm.tab===k?'btn-primary':'btn-ghost'} btn-sm" type="button" role="tab" aria-selected="${tmAdm.tab===k}" data-tm="tab" data-v="${k}">${l}</button>`).join('')}</div><section class="card rv" style="--i:1">${body}</section>`;
+}
+function tmAdminOnlineHtml(){
+  const on=team.online, now=tmNow();
+  if(!on.length) return '<p class="text-muted">Checking who is online…</p>';
+  return `<p class="text-muted" style="margin:0 0 10px">${on.length} online now. Updates every 30 seconds.</p><div class="tm-grid">${on.map(p=>{ const s=tmStatus(p), mins=Math.max(0,Math.round((now-(p.since||now))/60000)), onFor=Math.max(0,Math.round((now-(p.on||now))/60000));
+    return `<div class="tm-card"><span class="td-av">${esc(tmInit(p.n))}<i class="${p.away?'away':'on'}"></i></span><span class="td-who"><b>${esc(p.n)}</b><span class="${s.live?'live':''}">${esc(s.t)}${s.live?` · ${mins} min`:''}</span><span>${p.away?'Away (portal in background)':'Active'} · online ${tmFmtMins(onFor)}</span></span></div>`; }).join('')}</div>`;
+}
+function tmPaintAdminOnline(){ const el=document.getElementById('tmOnline'); if(el) el.innerHTML=tmAdminOnlineHtml(); }
+async function tmAdminLoad(){
+  if(tmAdm.loading) return;
+  if(tmAdm.tab==='att'&&tmAdm.att===null){ tmAdm.loading=true; tmAdm.error=''; const r=await api('teamAttendance',{from:tmAdm.from,to:tmAdm.to}); tmAdm.loading=false; tmAdm.att=r.ok?r.rows:[]; tmAdm.error=r.ok?'':(r.error||'Could not load attendance'); if(page==='team') render(); }
+  else if(tmAdm.tab==='chats'&&tmAdm.convs===null){ tmAdm.loading=true; const r=await api('teamChats',{}); tmAdm.loading=false; tmAdm.convs=r.ok?r.conversations:[]; if(!r.ok) toast(r.error||'Could not load chats','err'); if(page==='team') render(); }
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-tm]'); if(!b||page!=='team') return;
+  const a=b.dataset.tm;
+  if(a==='tab'){ tmAdm.tab=b.dataset.v; render(); return; }
+  if(a==='attLoad'){ tmAdm.from=document.getElementById('tmFrom').value; tmAdm.to=document.getElementById('tmTo').value; if(!tmAdm.from||!tmAdm.to||tmAdm.from>tmAdm.to){ toast('Choose a valid date range','err'); return; } tmAdm.att=null; render(); return; }
+  if(a==='attXlsx'){
+    const cols=[{h:'Date',w:12},{h:'Username',w:16},{h:'Name',w:26},{h:'First seen',w:11},{h:'Last seen',w:11},{h:'Active minutes',w:14},{h:'Lots inspected',w:14}];
+    const rows=(tmAdm.att||[]).map(r=>[r.day,r.u,r.n,r.first,r.last,Math.round(r.mins),r.lots]);
+    saveBlob(makeXlsx(cols,rows,'Attendance',[['Attendance',`${tmAdm.from} to ${tmAdm.to}`],['Downloaded',new Date().toLocaleString(),user?user.name:''],[]]),`Attendance_${tmAdm.from}_${tmAdm.to}.xlsx`);
+    return;
+  }
+  if(a==='conv'){
+    const i=parseInt(b.dataset.i), c=tmAdm.convs[i]; tmAdm.sel=i; tmAdm.thread=null; render();
+    const r=await api('teamChats',{a:c.a,b:c.b}); if(tmAdm.sel!==i) return; tmAdm.thread=r.ok?r.msgs:[]; render();
+    const t=document.querySelector('.tm-conv .td-msgs'); if(t) t.scrollTop=t.scrollHeight;
+  }
+});
 
 window.addEventListener('beforeunload', ()=>{
   if(activeLot && samples.length) saveDraft();
