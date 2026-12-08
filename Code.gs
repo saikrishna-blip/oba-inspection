@@ -4876,7 +4876,17 @@ function chatRecent_(){
 }
 function chatMine_(m, me){ return m.to === "all" || m.to === me || m.f === me; }
 function chatPeer_(m, me){ return m.to === "all" ? "all" : (m.f === me ? m.to : m.f); }
-function chatReadMap_(me){ try{ return JSON.parse(PropertiesService.getScriptProperties().getProperty("chatread_" + presenceKey_(me)) || "{}"); }catch(e){ return {}; } }
+/* what each person has read: ChatRead tab (Username | Read_JSON), cached */
+function chatReadSheet_(){ return getOrCreateSheet("ChatRead", ["Username","Read_JSON"]); }
+function chatReadMap_(me){
+  var c = CacheService.getScriptCache(), k = "cr_" + presenceKey_(me), hit = c.get(k);
+  if(hit) return JSON.parse(hit);
+  var map = {};
+  try{ var v = chatReadSheet_().getDataRange().getValues();
+    for(var i = 1; i < v.length; i++) if(String(v[i][0]) === me){ map = JSON.parse(String(v[i][1]) || "{}"); break; } }catch(e){}
+  c.put(k, JSON.stringify(map), 21600);
+  return map;
+}
 function chatUnread_(me, recent){
   var rd = chatReadMap_(me), out = {};
   recent.forEach(function(m){
@@ -4934,8 +4944,19 @@ function chatSend(d){
 function chatRead(d){
   var me = d._session.username, peer = String(d.peer || ""), id = Number(d.id) || 0;
   if(!peer || !id) return {ok:true};
-  var props = PropertiesService.getScriptProperties(), k = "chatread_" + presenceKey_(me), rd = chatReadMap_(me);
-  if(id > (Number(rd[peer]) || 0)){ rd[peer] = id; props.setProperty(k, JSON.stringify(rd)); }
+  var rd = chatReadMap_(me);
+  if(id > (Number(rd[peer]) || 0)){
+    rd[peer] = id;
+    CacheService.getScriptCache().put("cr_" + presenceKey_(me), JSON.stringify(rd), 21600);
+    var lock = LockService.getScriptLock();
+    if(lock.tryLock(5000)){
+      try{
+        var sh = chatReadSheet_(), v = sh.getDataRange().getValues(), row = 0;
+        for(var i = 1; i < v.length; i++) if(String(v[i][0]) === me){ row = i + 1; break; }
+        if(row) sh.getRange(row, 2).setValue(JSON.stringify(rd)); else sh.appendRow([me, JSON.stringify(rd)]);
+      } finally { lock.releaseLock(); }
+    }
+  }
   return {ok:true};
 }
 function chatRows_(filter, limit){
