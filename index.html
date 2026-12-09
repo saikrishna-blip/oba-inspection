@@ -1285,6 +1285,17 @@ body{font-feature-settings:"cv11","ss01";letter-spacing:-.003em}
 .tm-conv .row b{font-size:13.5px}.tm-conv .row span{display:block;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:760px){.tm-conv{grid-template-columns:1fr}#teamDock{right:12px;bottom:12px}.td-fab span.lbl{display:none}}
 @media print{#teamDock{display:none}}
+.rk-hist{margin:4px 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.rk-hh{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.rk-pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.rk-ok{background:var(--pass-bg);color:var(--pass)}.rk-bad{background:var(--fail-bg);color:var(--fail)}.rk-warn{background:var(--color-warn-bg);color:var(--color-warn)}.rk-muted{background:var(--sunk);color:var(--ink-2)}
+.rk-before{margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--sunk);font-size:13.5px;line-height:1.5}
+.rk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-top:10px}
+.rk-col{border:1px solid var(--line);border-radius:10px;padding:9px 11px}.rk-ct{font-size:12.5px;color:var(--ink-2);margin-bottom:4px;font-weight:600}
+.rk-col table{width:100%;font-size:13px;border-collapse:collapse}.rk-col td{padding:3px 0}.rk-col td:first-child{color:var(--ink-2)}.rk-col td:last-child{text-align:right}
+.rk-flag{margin-top:10px;padding:8px 12px;border-left:3px solid var(--color-warn);background:var(--color-warn-bg);font-size:13px}
+.rk-tl{margin-top:10px;font-size:13px;border-left:1px solid var(--line-strong);padding-left:12px;display:grid;gap:5px}
+.rkSer{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 </style>
 </head>
 <body>
@@ -5836,7 +5847,7 @@ function showSummary(){
 // ═══════════════════════════════════════════════════════════
 // RISK BATCHES: 100% rescreening of mixed, repaired units
 // ═══════════════════════════════════════════════════════════
-const rk={list:null,loading:false,groupId:null,offer:null,units:null,spec:null,filter:'Pending',q:'',edit:null,offerForm:false,offerText:'',offerNote:'',createForm:false,log:null,saving:false,scan:''};
+const rk={hist:{},showHist:null,list:null,loading:false,groupId:null,offer:null,units:null,spec:null,filter:'Pending',q:'',edit:null,offerForm:false,offerText:'',offerNote:'',createForm:false,log:null,saving:false,scan:''};
 EXTRA_NAV.work.push(['risk','Rescreening','shield',()=>can('sampling'),()=>rk.list?rk.list.offers.filter(o=>o.status==='Open').reduce((a,o)=>a+o.pending,0):0]);
 PAGE_MODULE.risk='sampling';
 PAGE_INFO.risk={t:'Rescreening (100% inspection)',d:'Risk batches: every unit SDMC offers is inspected and recorded one by one. Units that pass are released; failed units go back to SDMC.'};
@@ -5852,6 +5863,69 @@ async function rkOpenOffer(id){
   const r=await api('riskUnits',{offer:id});
   if(!r.ok){ toast(r.error||'Could not open the offer','err'); rk.offer=null; render(); return; }
   rk.offer=r.offer; rk.units=r.units; rk.spec=r.spec; render(); setTimeout(()=>document.getElementById('rkScan')?.focus(),0);
+}
+function rkParseOffer(text){
+  const out={rows:[],fails:[],bad:[],sdmc:false};
+  String(text||'').split(/\r?\n/).forEach(line=>{
+    if(!line.trim()) return;
+    const cells=line.split(line.includes('\t')?'\t':',').map(x=>x.trim());
+    let si=cells.findIndex(c=>/^\d{12,18}$/.test(c));
+    if(si<0){ cells.join(' ').split(/\s+/).filter(x=>/^\d{12,18}$/.test(x)).forEach(x=>{ if(x.length===15) out.rows.push({serial:x}); else out.bad.push(x); }); return; }
+    const sn=cells[si], rest=cells.slice(si+1);
+    const row={serial:sn};
+    if(rest.length>=9){ out.sdmc=true; ['preBD','preWS','preOther','preResult','postBD','postWS','postOther','repairs','final'].forEach((k,i)=>row[k]=rest[i]||''); }
+    if(sn.length!==15){ out.bad.push(sn+(row.final?` (SDMC ${row.final})`:'')); return; }
+    if(row.final&&!/^pass/i.test(row.final)){ out.fails.push(sn+(row.postOther&&row.postOther!=='0'?` (${row.postOther})`:row.preOther&&row.preOther!=='0'?` (${row.preOther})`:'')); return; }
+    if(!out.rows.some(r=>r.serial===sn)) out.rows.push(row);
+  });
+  return out;
+}
+function rkNz(v){ v=String(v==null?'':v).trim(); return v!==''&&v!=='0'&&!/^(none|no|nil|-|ok)$/i.test(v); }
+function rkCheckClose(sd){ return !!sd&&(Number(sd.repairs)>=2||rkNz(sd.postBD)||rkNz(sd.postWS)||rkNz(sd.postOther)); }
+function rkFmtT(t){ return t?new Date(t).toLocaleString([],{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):''; }
+function rkPill(txt,kind){ return `<span class="rk-pill rk-${kind}">${esc(txt)}</span>`; }
+function rkHistHtml(serial){
+  const h=rk.hist[serial];
+  if(!h) return `<div class="rk-hist"><p class="text-muted" style="margin:0">Loading the history of ${esc(serial)}…</p></div>`;
+  if(h.error) return `<div class="rk-hist"><div class="err">${esc(h.error)}</div></div>`;
+  if(!Array.isArray(h.rescreen)) return '';
+  const last=h.rescreen[h.rescreen.length-1]||null, sd=(h.rescreen.slice().reverse().find(u=>u.sdmc)||{}).sdmc||null;
+  const cur=!last?rkPill('No rescreening record','muted'):last.result==='Pass'?rkPill(`Released · OBA pass (${last.offer})`,'ok'):last.result==='Fail'?rkPill(`OBA fail · back to SDMC (${last.offer})`,'bad'):rkPill(`Waiting for OBA · ${last.offer}`,'warn');
+  const holds=h.events.filter(e=>e.ev==='Hold');
+  const samp=h.sampling;
+  const before=`${h.group?`<b>On hold, not shipped.</b> Part of risk batch ${esc(h.group.id)} (${esc(h.group.batches.join(' + '))}).`:''}
+    ${holds.length?` Held by OBA sampling: ${holds.slice(0,4).map(e=>`${esc(e.lot)} (${esc(rkFmtT(e.t).split(',')[0])})`).join(', ')}${holds.length>4?` and ${holds.length-4} more`:''}.`:''}
+    ${samp.length?samp.map(x=>` <br>OBA sample in ${esc(x.lot)}${x.round>1?' round '+x.round:''}: <b>${esc(x.result)}</b>${x.result!=='Pass'?` (${[['Aesthetic',x.aes],['General',x.general],['Functional',x.func],['Screen',x.screen]].filter(c=>c[1]&&c[1]!=='Pass').map(c=>c[0]).concat(x.bd&&!/^No BD|^No Black|Not visible/i.test(x.bd)?['black dot '+x.bd]:[]).map(esc).join(', ')||'see note'}${x.remark?' · '+esc(x.remark):''})`:''}.`).join(''):' This unit was not one of the OBA samples.'}`;
+  const row=(l,v)=>`<tr><td>${l}</td><td>${v}</td></tr>`;
+  const res=v=>/^pass|^ok/i.test(v||'')?rkPill(v,'ok'):/ng|fail/i.test(v||'')?rkPill(v,'bad'):esc(v||'—');
+  const nz=v=>rkNz(v)?`<span style="color:var(--color-warn)">${esc(v)}</span>`:esc(v===''||v==null?'—':v);
+  const sdBefore=sd?`<table>${row('Black dot',esc(sd.preBD||'—'))}${row('White spot',esc(sd.preWS||'—'))}${row('Other failure',rkNz(sd.preOther)?esc(sd.preOther):'None')}${row('Result',res(sd.preResult))}</table>`:'<p class="text-muted">No SDMC record.</p>';
+  const sdAfter=sd?`<table>${row('Black dot',nz(sd.postBD))}${row('White spot',nz(sd.postWS))}${row('Other failure',rkNz(sd.postOther)?`<span style="color:var(--color-warn)">${esc(sd.postOther)}</span>`:'None')}${row('Repairs',sd.repairs?esc(sd.repairs)+' time'+(String(sd.repairs)==='1'?'':'s'):'—')}${row('SDMC final',res(sd.final))}</table>`:'<p class="text-muted">No SDMC record.</p>';
+  const obaCol=last?`<table>${row('Offer',esc(last.offer))}${row('Checkpoints',last.result==='Pending'?'—':['aes','general','func','screen'].every(k=>last[k]==='Pass')?'All pass':esc([['Aesthetic','aes'],['General','general'],['Functional','func'],['Screen','screen']].filter(c=>last[c[1]]==='Fail').map(c=>c[0]+' fail').join(', ')))}${row('Black dot',esc(last.result==='Pending'?'—':last.bd||'—'))}${row('Result',last.result==='Pending'?rkPill('Waiting','warn'):res(last.result))}${last.remark?row('Note',esc(last.remark)):''}</table>`:'<p class="text-muted">Not offered yet.</p>';
+  const flag=rkCheckClose(sd)?`<div class="rk-flag">Check closely: ${[Number(sd.repairs)>=2?`SDMC repaired it ${esc(sd.repairs)} times`:'',rkNz(sd.postBD)?`SDMC still recorded ${esc(sd.postBD)} black dot after repair`:'',rkNz(sd.postWS)?`${esc(sd.postWS)} white spot after repair`:'',rkNz(sd.postOther)?esc(sd.postOther)+' after repair':''].filter(Boolean).join('; ')}.${rkNz(sd.postBD)&&h.spec?` Judge D, N and DS against the ${esc(h.model)} limits (D ≤ ${h.spec.maxD} mm, N ≤ ${h.spec.maxN}, DS ≥ ${h.spec.minDS} mm).`:''}</div>`:'';
+  const tl=[];
+  holds.slice(0,6).forEach(e=>tl.push([e.t,`${esc(e.lot)} put on hold by OBA sampling${e.det?': '+esc(e.det):''}`]));
+  samp.forEach(x=>tl.push([typeof x.t==='number'?x.t:null,`Inspected as an OBA sample in ${esc(x.lot)}: ${esc(x.result)}`]));
+  h.rescreen.forEach(u=>{
+    if(u.sdmc) tl.push([u.offerTime?u.offerTime-1:null,`SDMC rework · before: black dot ${esc(u.sdmc.preBD||'—')}${rkNz(u.sdmc.preWS)?', white spot '+esc(u.sdmc.preWS):''} (${esc(u.sdmc.preResult||'—')}) · repaired ${esc(u.sdmc.repairs||'—')} times · after aging: black dot ${esc(u.sdmc.postBD||'—')}${rkNz(u.sdmc.postWS)?', white spot '+esc(u.sdmc.postWS):''} · SDMC ${esc(u.sdmc.final||'—')}`]);
+    tl.push([u.offerTime,`Offered to OBA in ${esc(u.offer)}`]);
+    if(u.result!=='Pending') tl.push([u.time,`OBA rescreening ${esc(u.offer)}: <b>${esc(u.result)}</b>${u.remark?' · '+esc(u.remark):''}${u.by?' · '+esc(u.by):''}`]);
+  });
+  tl.sort((a,b)=>(a[0]||0)-(b[0]||0));
+  return `<div class="rk-hist">
+    <div class="rk-hh"><div><div class="text-muted" style="font-size:12.5px">Unit history</div><div class="mono" style="font-size:17px;font-weight:600">${esc(h.serial)}</div>
+      <div class="text-muted" style="font-size:12.5px">${esc(h.model||'')}${h.prod?' · production '+esc(h.prod):''}${h.group?` · ${esc(h.group.id)}`:''}</div></div>${cur}</div>
+    <div class="rk-before"><div class="text-muted" style="font-size:12.5px;margin-bottom:3px">Status before rework</div>${before}</div>
+    <div class="rk-cols"><div class="rk-col"><div class="rk-ct">Before rework (SDMC check)</div>${sdBefore}</div><div class="rk-col"><div class="rk-ct">After rework (after aging)</div>${sdAfter}</div><div class="rk-col"><div class="rk-ct">OBA rescreening</div>${obaCol}</div></div>
+    ${flag}
+    ${tl.length?`<div class="rk-tl"><div class="text-muted" style="font-size:12.5px;margin-bottom:4px">Timeline</div>${tl.map(([t,x])=>`<div><span class="text-muted">${/^SDMC rework/.test(x)?'Before offer':t?esc(rkFmtT(t)):''}</span> · ${x}</div>`).join('')}</div>`:''}
+  </div>`;
+}
+async function rkLoadHist(serial,force){
+  if(rk.hist[serial]&&!force) return;
+  const r=await api('riskUnitHistory',{serial});
+  rk.hist[serial]=r.ok?Object.assign({rescreen:[],sampling:[],events:[]},r):{error:r.error||'Could not load the history'};
+  if(page==='risk') render();
 }
 function rkBadge(res){ return res==='Pass'?'<span class="badge badge-pass">Pass</span>':res==='Fail'?'<span class="badge badge-fail">Fail</span>':'<span class="badge badge-open">Waiting</span>'; }
 function buildRiskPage(){
@@ -5880,11 +5954,10 @@ function buildRiskPage(){
       <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">${pct}% released. A unit's latest result counts; a failed unit offered again replaces its earlier result.</p>
     </section>`;
     if(rk.offerForm){
-      const n=String(rk.offerText).split(/[\s,;]+/).filter(Boolean).length;
       h+=`<section class="card rv" style="--i:2"><div class="card-sub">Record units offered by SDMC</div>
-        <p class="text-muted" style="margin:4px 0 10px">Paste or scan the serial numbers of the units SDMC passed after repair, one per line. Don't include units SDMC failed.</p>
-        <textarea id="rkOfferText" class="field mono" rows="8" placeholder="121310267709517&#10;121310260306873">${esc(rk.offerText)}</textarea>
-        <div class="text-muted" style="margin:6px 0">${n} serial number${n===1?'':'s'}</div>
+        <p class="text-muted" style="margin:4px 0 10px">Copy SDMC's rework record (Sr. No., Device SN, pre-fix black dot, white spot, other failure, result, post-fix black dot, white spot, other failure, number of repairs, final result) from their sheet and paste it here. Only units SDMC passed are offered; its before and after data is kept with each unit. A plain list of serial numbers also works.</p>
+        <textarea id="rkOfferText" class="field mono" rows="8" placeholder="1&#9;121310267709517&#9;2&#9;0&#9;0&#9;As per Standard OK&#9;0&#9;0&#9;0&#9;&#9;Pass">${esc(rk.offerText)}</textarea>
+        <div id="rkOfferSum" class="text-muted" style="margin:6px 0">${rkOfferSummary()}</div>
         <div class="fg"><label class="lbl" for="rkOfferNote">Note (SDMC record, date)</label><input id="rkOfferNote" class="field" value="${esc(rk.offerNote)}" placeholder="e.g. SDMC 200 units repair record, 09 Dec"></div>
         <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button" data-rk="offerSave" ${rk.saving?'disabled':''}>Record offer</button><button class="btn btn-ghost" type="button" data-rk="offerCancel">Cancel</button></div></section>`;
     }
@@ -5908,6 +5981,13 @@ function buildRiskPage(){
   }
   return h;
 }
+function rkOfferSummary(){
+  const p=rkParseOffer(rk.offerText);
+  if(!p.rows.length&&!p.fails.length&&!p.bad.length) return 'Nothing pasted yet.';
+  return `<b>${p.rows.length}</b> unit${p.rows.length===1?'':'s'} will be offered${p.sdmc?' with SDMC rework data':''}.`+
+    (p.fails.length?` ${p.fails.length} SDMC fail not offered: ${p.fails.map(esc).join(', ')}.`:'')+
+    (p.bad.length?` <span style="color:var(--fail)">${p.bad.length} serial${p.bad.length===1?'':'s'} with the wrong number of digits left out: ${p.bad.map(esc).join(', ')}. Ask SDMC to correct ${p.bad.length===1?'it':'them'}.</span>`:'');
+}
 function rkBdText(u){ return u.result==='Fail'?[u.remark,u.bd&&!/^No Black Dot|^Not visible/.test(u.bd)?u.bd:''].filter(Boolean).join(' · '):(u.bd||''); }
 function buildRiskOffer(){
   const o=rk.offer;
@@ -5917,7 +5997,7 @@ function buildRiskOffer(){
   const open=o.status==='Open', pend=cnt('Pending');
   const editor=u=>{ const e=rk.edit;
     const cp=(k,l)=>`<label class="fg" style="margin:0"><span class="lbl">${l}</span><select class="field rkE" data-k="${k}"><option ${e[k]!=='Fail'?'selected':''}>Pass</option><option ${e[k]==='Fail'?'selected':''}>Fail</option></select></label>`;
-    return `<tr class="rk-edit"><td colspan="5"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">${cp('aes','Aesthetic')}${cp('general','General')}${cp('func','Functional')}${cp('screen','Screen')}</div>
+    return `<tr class="rk-edit"><td colspan="5">${rkHistHtml(u.serial)}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">${cp('aes','Aesthetic')}${cp('general','General')}${cp('func','Functional')}${cp('screen','Screen')}</div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:10px 0">
         <span class="lbl" style="margin:0">Black dot</span>
         ${[['none','No black dot'],['hidden','Not visible at 2 m'],['visible','Visible at 2 m']].map(([v,l])=>`<label style="display:flex;gap:6px;align-items:center"><input type="radio" name="rkBd" class="rkBd" value="${v}" ${e.bd===v?'checked':''}> ${l}</label>`).join('')}</div>
@@ -5942,8 +6022,8 @@ function buildRiskOffer(){
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 8px">${[['Pending','Waiting'],['Fail','Fail'],['Pass','Pass'],['all','All']].map(([k,l])=>`<button class="btn ${rk.filter===k?'btn-primary':'btn-ghost'} btn-sm" type="button" data-rk="filter" data-v="${k}">${l} ${cnt(k)}</button>`).join('')}
       <input class="field" id="rkQ" style="max-width:220px;margin-left:auto" placeholder="Find a serial" value="${esc(rk.q)}"></div>
     <div class="bx-tw"><table class="res-table bx-tbl"><thead><tr><th>Serial</th><th>Result</th><th>Details</th><th>Inspected</th><th></th></tr></thead><tbody>
-      ${shown.map(u=>`<tr id="rk-${esc(u.serial)}"><td class="mono">${esc(u.serial)}</td><td>${rkBadge(u.result)}</td><td>${esc(rkBdText(u))}</td><td class="text-muted">${u.by?esc(u.by)+(u.time?', '+esc(new Date(u.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})):''):''}</td>
-        <td class="bx-act">${open?`<button class="btn btn-ghost btn-sm" type="button" data-rk="edit" data-s="${esc(u.serial)}">${u.result==='Pending'?'Inspect…':'Change…'}</button>`:''}</td></tr>${rk.edit&&rk.edit.serial===u.serial?editor(u):''}`).join('')||`<tr><td colspan="5" class="text-muted">${rk.filter==='Pending'?'Every unit is inspected.':'Nothing here.'}</td></tr>`}
+      ${shown.map(u=>`<tr id="rk-${esc(u.serial)}"><td class="mono"><button class="rkSer mono" type="button" data-rk="hist" data-s="${esc(u.serial)}" title="Unit history">${esc(u.serial)}</button>${u.result==='Pending'&&rkCheckClose(u.sdmc)?' <span class="rk-pill rk-warn" title="SDMC repaired it more than once or still found a defect after repair">check closely</span>':''}</td><td>${rkBadge(u.result)}</td><td>${esc(rkBdText(u))}</td><td class="text-muted">${u.by?esc(u.by)+(u.time?', '+esc(new Date(u.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})):''):''}</td>
+        <td class="bx-act">${open?`<button class="btn btn-ghost btn-sm" type="button" data-rk="edit" data-s="${esc(u.serial)}">${u.result==='Pending'?'Inspect…':'Change…'}</button>`:''}</td></tr>${rk.edit&&rk.edit.serial===u.serial?editor(u):rk.showHist===u.serial?`<tr><td colspan="5">${rkHistHtml(u.serial)}</td></tr>`:''}`).join('')||`<tr><td colspan="5" class="text-muted">${rk.filter==='Pending'?'Every unit is inspected.':'Nothing here.'}</td></tr>`}
     </tbody></table></div></section>`;
 }
 async function rkSave(serial,vals){
@@ -5953,6 +6033,7 @@ async function rkSave(serial,vals){
   if(!r.ok){ toast(r.error||'Could not save','err'); render(); return false; }
   const u=rk.units.find(x=>x.serial===serial);
   if(u) Object.assign(u,{result:r.result,bd:r.bd,remark:r.remark,by:r.by,time:r.time});
+  delete rk.hist[serial];
   const fromScan=rk.edit&&rk.edit.fromScan;
   rk.edit=null; if(rk.list) rk.list=null;   // stats changed; reload when going back
   if(fromScan){ rk.q=''; rk.filter='Pending'; setTimeout(()=>document.getElementById('rkScan')?.focus(),0); }
@@ -5976,11 +6057,11 @@ function rkAfterRender(){
       if(!u){ toast(`${s} is not in ${rk.offer.id}. Check the unit.`,'err'); sc.select(); return; }
       rk.scan='';
       rk.edit={serial:s,bd:'none',aes:u.aes||'Pass',general:u.general||'Pass',func:u.func||'Pass',screen:u.screen||'Pass',remark:u.remark||'',fromScan:true};
-      rk.filter='all'; rk.q=s; render();
+      rk.filter='all'; rk.q=s; render(); rkLoadHist(s).then(()=>document.querySelector('[data-rk="save"]')?.focus());
       document.querySelector('[data-rk="save"]')?.focus();
     }); }
   const q=document.getElementById('rkQ'); if(q&&!q.dataset.b){ q.dataset.b=1; q.addEventListener('input',()=>{ rk.q=q.value; const pos=q.selectionStart; render(); const n=document.getElementById('rkQ'); if(n){ n.focus(); n.setSelectionRange(pos,pos); } }); }
-  const ot=document.getElementById('rkOfferText'); if(ot&&!ot.dataset.b){ ot.dataset.b=1; ot.addEventListener('input',()=>{ rk.offerText=ot.value; const c=ot.parentElement.querySelector('.text-muted+textarea+.text-muted')||ot.nextElementSibling; const n=String(ot.value).split(/[\s,;]+/).filter(Boolean).length; if(c) c.textContent=`${n} serial number${n===1?'':'s'}`; }); }
+  const ot=document.getElementById('rkOfferText'); if(ot&&!ot.dataset.b){ ot.dataset.b=1; ot.addEventListener('input',()=>{ rk.offerText=ot.value; const c=document.getElementById('rkOfferSum'); if(c) c.innerHTML=rkOfferSummary(); }); }
   const on=document.getElementById('rkOfferNote'); if(on&&!on.dataset.b){ on.dataset.b=1; on.addEventListener('input',()=>{ rk.offerNote=on.value; }); }
   document.querySelectorAll('.rkE').forEach(el=>{ if(el.dataset.b) return; el.dataset.b=1; el.addEventListener('input',()=>{ rk.edit[el.dataset.k]=el.value; }); el.addEventListener('change',()=>{ rk.edit[el.dataset.k]=el.value; }); });
   document.querySelectorAll('.rkBd').forEach(el=>{ if(el.dataset.b) return; el.dataset.b=1; el.addEventListener('change',()=>{ rk.edit.bd=el.value; render(); }); });
@@ -5993,7 +6074,9 @@ document.addEventListener('click',async e=>{
   if(a==='offerCancel'){ rk.offerForm=false; render(); return; }
   if(a==='offerSave'){
     const g=rkGroup(); rk.saving=true; render();
-    const r=await api('riskOffer',{group:g.id,serials:rk.offerText,note:rk.offerNote});
+    const pr=rkParseOffer(rk.offerText);
+    if(!pr.rows.length){ rk.saving=false; toast('No valid serial numbers to offer','err'); render(); return; }
+    const r=await api('riskOffer',{group:g.id,rows:pr.rows,note:rk.offerNote});
     rk.saving=false;
     if(!r.ok){ toast(r.error||'Could not record the offer','err'); render(); return; }
     toast(`${r.id}: ${r.units} units offered`); rk.offerForm=false; rk.offerText=''; rk.offerNote='';
@@ -6003,7 +6086,8 @@ document.addEventListener('click',async e=>{
   if(a==='back'){ rk.offer=null; rk.units=null; rk.edit=null; if(!rk.list) rkLoad(true); render(); return; }
   if(a==='filter'){ rk.filter=b.dataset.v; render(); return; }
   if(a==='pass'){ await rkSave(b.dataset.s,{aes:'Pass',general:'Pass',func:'Pass',screen:'Pass',bdIn:{noDot:true}}); return; }
-  if(a==='edit'){ const u=rk.units.find(x=>x.serial===b.dataset.s); rk.edit={serial:u.serial,bd:'none',aes:u.aes||'Pass',general:u.general||'Pass',func:u.func||'Pass',screen:u.screen||'Pass',remark:u.remark||''}; render(); return; }
+  if(a==='edit'){ const u=rk.units.find(x=>x.serial===b.dataset.s); rk.edit={serial:u.serial,bd:'none',aes:u.aes||'Pass',general:u.general||'Pass',func:u.func||'Pass',screen:u.screen||'Pass',remark:u.remark||''}; rk.showHist=null; render(); rkLoadHist(u.serial); return; }
+  if(a==='hist'){ const sn=b.dataset.s; if(rk.edit&&rk.edit.serial===sn) return; rk.showHist=rk.showHist===sn?null:sn; render(); if(rk.showHist) rkLoadHist(sn); return; }
   if(a==='cancelEdit'){ rk.edit=null; render(); return; }
   if(a==='save'){ await rkSave(rk.edit.serial,rkEditVals()); return; }
   if(a==='close'){
@@ -6015,8 +6099,8 @@ document.addEventListener('click',async e=>{
   if(a==='log'){ if(rk.log){ rk.log=null; render(); return; } const r=await api('riskLogFor',{group:rkGroup().id}); rk.log=r.ok?r.log:[]; render(); return; }
   if(a==='xlsx'){
     const g=rkGroup(); const r=await api('riskExport',{group:g.id}); if(!r.ok){ toast(r.error||'Could not export','err'); return; }
-    const cols=[{h:'Offer',w:10},{h:'Offered',w:18},{h:'Serial',w:18,text:true},{h:'Result',w:9},{h:'Aesthetic',w:10},{h:'General',w:10},{h:'Functional',w:11},{h:'Screen',w:9},{h:'Black dot',w:30},{h:'Note',w:36},{h:'Inspector',w:22},{h:'Inspected',w:18}];
-    const rows=r.units.map(u=>[u.offer,u.offerTime?new Date(u.offerTime).toLocaleString():'',u.serial,u.result,u.aes,u.general,u.func,u.screen,u.bd,u.remark,u.by,u.time?new Date(u.time).toLocaleString():'']);
+    const cols=[{h:'Offer',w:10},{h:'Offered',w:18},{h:'Serial',w:18,text:true},{h:'SDMC before: black dot',w:12},{h:'SDMC before: white spot',w:12},{h:'SDMC before: other',w:14},{h:'SDMC before: result',w:16},{h:'SDMC after: black dot',w:12},{h:'SDMC after: white spot',w:12},{h:'SDMC after: other',w:14},{h:'SDMC repairs',w:10},{h:'SDMC final',w:10},{h:'OBA result',w:10},{h:'Aesthetic',w:10},{h:'General',w:10},{h:'Functional',w:11},{h:'Screen',w:9},{h:'Black dot',w:30},{h:'Note',w:36},{h:'Inspector',w:22},{h:'Inspected',w:18}];
+    const rows=r.units.map(u=>{ const sd=u.sdmc||{}; return [u.offer,u.offerTime?new Date(u.offerTime).toLocaleString():'',u.serial,sd.preBD||'',sd.preWS||'',sd.preOther||'',sd.preResult||'',sd.postBD||'',sd.postWS||'',sd.postOther||'',sd.repairs||'',sd.final||'',u.result,u.aes,u.general,u.func,u.screen,u.bd,u.remark,u.by,u.time?new Date(u.time).toLocaleString():'']; });
     const s=g.stats;
     saveBlob(makeXlsx(cols,rows,'Rescreening',[[g.name,g.id],['Batches',g.batches.join(' + ')],['To rescreen',String(g.total),'Released',String(s.passed),'Failed',String(s.failed),'Waiting',String(s.pending),'Remaining',String(s.remaining)],['Downloaded',new Date().toLocaleString(),user?user.name:''],[]]),`Rescreening_${g.id}_${bxToday()}.xlsx`);
     return;

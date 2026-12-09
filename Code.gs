@@ -26,13 +26,13 @@ var MODULES        = ["bomverify","fai","sampling","reports","createbatch","mode
 var DEFAULT_ACCESS = ["bomverify","fai","sampling"];
 // Actions any signed-in user may call (reading, own password)
 // Actions that only read; every other successful action clears the cache
-var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","ping","chatSend","chatRead","chatHistory","teamChats","teamAttendance","riskList","riskUnits","riskLogFor","riskExport","riskInspect","getBomVerification","getBomDraft",
+var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","ping","chatSend","chatRead","chatHistory","teamChats","teamAttendance","riskList","riskUnits","riskLogFor","riskExport","riskInspect","riskUnitHistory","getBomVerification","getBomDraft",
                     "getLotUnits","checkSerial","getFaiSpec","getFai","listUsers","scanDuplicates","searchRecords","qListAll","qLogFor","qAnalytics"];
 var ALWAYS_ACTIONS = ["qListAll","qLogFor","qAnalytics","bootstrap","modelInsights","logout","whoami","getBatches","getModels","getBomList","getBomVerification","getLotUnits","changePassword","getFaiSpec","getFai","getBom","getBomRev","ping","chatSend","chatRead","chatHistory"];
 // recordRework (rework data + reoffer) belongs to the sampling module
 // Actions unlocked by a module; everything not listed here or above is admin only
 var ACTION_MODULE  = {getBom:"bomverify", submitBomVerification:"bomverify", getBomDraft:"bomverify", saveBomDraft:"bomverify",
-                      riskList:"sampling", riskUnits:"sampling", riskLogFor:"sampling", riskExport:"sampling", riskOffer:"sampling", riskInspect:"sampling", riskCloseOffer:"sampling",
+                      riskList:"sampling", riskUnitHistory:"sampling", riskUnits:"sampling", riskLogFor:"sampling", riskExport:"sampling", riskOffer:"sampling", riskInspect:"sampling", riskCloseOffer:"sampling",
                       checkSerial:"sampling", submitLot:"sampling", inspectHeldUnit:"sampling", recordRework:"sampling", setOfferedQty:"sampling",
                       saveFai:"fai", saveFaiSpec:"models",
                       createBatch:"createbatch",
@@ -278,6 +278,7 @@ function doPost(e){
     if(action === "riskInspect") result = riskInspect(data);
     if(action === "riskCloseOffer") result = riskCloseOffer(data);
     if(action === "riskLogFor") result = riskLogFor(data);
+    if(action === "riskUnitHistory") result = riskUnitHistory(data);
     if(action === "riskExport") result = riskExport(data);
     if(action === "chatSend") result = chatSend(data);
     if(action === "chatRead") result = chatRead(data);
@@ -5057,11 +5058,15 @@ function teamAttendance(d){
 var COL_RISK = 22;
 var RG_HDR = ["ID","Name","Batches","Model","Total_Qty","Status","Created","Created_By","Note"];
 var RO_HDR = ["ID","Group","Time","Units","Offered_By","Note","Status","Closed","Closed_By"];
-var RU_HDR = ["Offer","Group","Serial","Result","Aesthetic","General","Functional","Screen","Black_Dot","Remark","Inspector","Time","BD_Input","Edits"];
+var RU_HDR = ["Offer","Group","Serial","Result","Aesthetic","General","Functional","Screen","Black_Dot","Remark","Inspector","Time","BD_Input","Edits",
+              "SDMC_Pre_BlackDot","SDMC_Pre_WhiteSpot","SDMC_Pre_Other","SDMC_Pre_Result","SDMC_Post_BlackDot","SDMC_Post_WhiteSpot","SDMC_Post_Other","SDMC_Repairs","SDMC_Final"];
+var RU_SDMC = ["preBD","preWS","preOther","preResult","postBD","postWS","postOther","repairs","final"];
 var RL_HDR = ["Time","Group","Offer","Serial","Event","Details","By"];
 function riskSheets_(){
-  return {g: getOrCreateSheet("RiskGroups", RG_HDR), o: getOrCreateSheet("RiskOffers", RO_HDR),
-          u: getOrCreateSheet("RiskUnits", RU_HDR), l: getOrCreateSheet("RiskLog", RL_HDR)};
+  var u = getOrCreateSheet("RiskUnits", RU_HDR);
+  if(u.getMaxColumns() < RU_HDR.length) u.insertColumnsAfter(u.getMaxColumns(), RU_HDR.length - u.getMaxColumns());
+  if(String(u.getRange(1, RU_HDR.length).getValue()) !== RU_HDR[RU_HDR.length - 1]) u.getRange(1, 1, 1, RU_HDR.length).setValues([RU_HDR]);
+  return {g: getOrCreateSheet("RiskGroups", RG_HDR), o: getOrCreateSheet("RiskOffers", RO_HDR), u: u, l: getOrCreateSheet("RiskLog", RL_HDR)};
 }
 function riskLog_(sh, group, offer, serial, ev, det, by){ sh.l.appendRow([new Date(), group, offer, serial ? "'" + serial : "", ev, safe_(det, 1000), by]); }
 function riskRows_(sh, hdr){ var v = sh.getDataRange().getValues(); return v.slice(1).filter(function(r){ return String(r[0]).trim() !== ""; }); }
@@ -5073,12 +5078,22 @@ function riskOffersAll_(sh){
   return riskRows_(sh.o).map(function(r){ return {id:String(r[0]), group:String(r[1]), time:r[2] instanceof Date ? r[2].getTime() : null, units:Number(r[3])||0,
     by:String(r[4]), note:String(r[5]||""), status:String(r[6]||"Open"), closed:r[7] instanceof Date ? r[7].getTime() : null, closedBy:String(r[8]||"")}; });
 }
+function riskSdmcOf_(r){
+  var o = {}, any = false;
+  RU_SDMC.forEach(function(k, i){ var x = r[14 + i]; o[k] = x === undefined || x === null ? "" : String(x).trim(); if(o[k] !== "") any = true; });
+  return any ? o : null;
+}
+function riskSdmcRow_(x){
+  x = x || {};
+  return RU_SDMC.map(function(k){ return safe_(String(x[k] == null ? "" : x[k]).trim(), 80); });
+}
 function riskUnitsAll_(sh){
   var v = sh.u.getDataRange().getValues(), out = [];
   for(var i = 1; i < v.length; i++){ var r = v[i]; if(String(r[0]).trim() === "") continue;
     out.push({row:i+1, offer:String(r[0]), group:String(r[1]), serial:String(r[2]).replace(/^'/, ""), result:String(r[3]||"Pending"),
       aes:String(r[4]||""), general:String(r[5]||""), func:String(r[6]||""), screen:String(r[7]||""), bd:String(r[8]||""), remark:String(r[9]||""),
-      by:String(r[10]||""), time:r[11] instanceof Date ? r[11].getTime() : null, edits:Number(r[13])||0}); }
+      by:String(r[10]||""), time:r[11] instanceof Date ? r[11].getTime() : null, edits:Number(r[13])||0,
+      sdmc: riskSdmcOf_(r)}); }
   return out;
 }
 /* per group: latest result per serial decides */
@@ -5147,8 +5162,15 @@ function riskOfferLocked_(d){
   if(g.status !== "Open") return {ok:false, error:g.id + " is closed."};
   var spec = findModel_(g.model); if(!spec) return {ok:false, error:"Model " + g.model + " is not in Models."};
   var months = riskMonths_(g.batches);
+  var sdmc = {};
+  if(Array.isArray(d.rows) && d.rows.length){
+    d.rows.forEach(function(x){ var sn = normSerial_(x && x.serial); if(sn) sdmc[sn] = x; });
+    d.serials = Object.keys(sdmc);
+  }
   var raw = (Array.isArray(d.serials) ? d.serials : String(d.serials || "").split(/[\s,;]+/)).map(normSerial_).filter(String);
   if(!raw.length) return {ok:false, error:"Paste or scan the serial numbers offered."};
+  var notPass = raw.filter(function(sn){ return sdmc[sn] && sdmc[sn].final && !/^pass/i.test(String(sdmc[sn].final).trim()); });
+  if(notPass.length) return {ok:false, error:notPass.length + " unit(s) are not SDMC Pass (e.g. " + notPass[0] + "). Offer only units SDMC passed."};
   var dup = {}, list = [];
   for(var i = 0; i < raw.length; i++){
     var se = serialFormatError_(raw[i], spec.code, months);
@@ -5163,7 +5185,7 @@ function riskOfferLocked_(d){
   var re = list.filter(function(s){ return st.latest[s]; }).length;
   var id = "RO-" + ("000" + (offers.length + 1)).slice(-4), now = new Date();
   sh.o.appendRow([id, g.id, now, list.length, d._session.name, safe_(String(d.note || ""), 500), "Open", "", ""]);
-  sh.u.getRange(sh.u.getLastRow() + 1, 1, list.length, RU_HDR.length).setValues(list.map(function(s){ return [id, g.id, "'" + s, "Pending", "", "", "", "", "", "", "", "", "", 0]; }));
+  sh.u.getRange(sh.u.getLastRow() + 1, 1, list.length, RU_HDR.length).setValues(list.map(function(s){ return [id, g.id, "'" + s, "Pending", "", "", "", "", "", "", "", "", "", 0].concat(riskSdmcRow_(sdmc[s])); }));
   riskLog_(sh, g.id, id, "", "Offered", list.length + " units offered" + (re ? " (" + re + " offered again after an earlier fail)" : "") + (d.note ? ". " + d.note : ""), d._session.name);
   return {ok:true, id:id, units:list.length, reoffered:re, group:g.id, groupName:g.name};
 }
@@ -5217,6 +5239,36 @@ function riskCloseOfferLocked_(d){
   return {ok:true, id:oid, group:g.id, groupName:g.name, units:us.length, passed:passed, failed:failed,
           failedSerials: us.filter(function(u){ return u.result === "Fail"; }).map(function(u){ return u.serial + (u.remark ? " (" + u.remark + ")" : ""); }),
           released:st.passed, total:g.total, remaining:st.remaining};
+}
+/** Everything known about one serial: OBA sampling records, its batch's holds, SDMC rework data and every rescreening result. */
+function riskUnitHistory(d){
+  var serial = normSerial_(d.serial);
+  if(!serial) return {ok:false, error:"Enter a serial number."};
+  var sh = riskSheets_(), groups = riskGroupsAll_(sh), offers = riskOffersAll_(sh), times = {};
+  offers.forEach(function(o){ times[o.id] = o.time; });
+  var rescreen = riskUnitsAll_(sh).filter(function(u){ return u.serial === serial; })
+    .map(function(u){ delete u.row; u.offerTime = times[u.offer]; return u; });
+  var g = rescreen.length ? groups.filter(function(x){ return x.id === rescreen[rescreen.length - 1].group; })[0] : null;
+  // OBA sampling records of this serial (Master)
+  var sampling = [], m = getOrCreateSheet("Master", []).getDataRange().getValues();
+  for(var i = 1; i < m.length; i++){
+    if(normSerial_(m[i][4]) !== serial) continue;
+    sampling.push({t: m[i][0] instanceof Date ? m[i][0].getTime() : String(m[i][0]), by:String(m[i][1]), batch:String(m[i][2]), lot:String(m[i][3]),
+      aes:String(m[i][5]), general:String(m[i][6]), func:String(m[i][7]), screen:String(m[i][8]), bd:String(m[i][9]), remark:String(m[i][10]),
+      result:String(m[i][11]), lotResult:String(m[i][12]), round:Number(m[i][19]) || 1});
+  }
+  // holds and passes of the group's batches (or of the sampled batch)
+  var batchesOf = g ? g.batches : sampling.map(function(x){ return x.batch; });
+  var events = [], lh = getSpreadsheet().getSheetByName("LotHistory");
+  if(lh) lh.getDataRange().getValues().slice(1).forEach(function(r){
+    if(batchesOf.indexOf(String(r[1])) < 0) return;
+    var ev = String(r[4]); if(["Hold","Passed","Reoffered","Corrected"].indexOf(ev) < 0) return;
+    events.push({t: r[0] instanceof Date ? r[0].getTime() : null, batch:String(r[1]), lot:String(r[2]), ev:ev, det:String(r[5]), by:String(r[6])});
+  });
+  var model = g ? g.model : "", spec = model ? findModel_(model) : null;
+  return {ok:true, serial:serial, group:g, model:model, prod: serial.length === 15 ? serial.substring(4, 6) + "/20" + serial.substring(6, 8) : "",
+          spec: spec ? {maxD:spec.maxD, maxN:spec.maxN, minDS:spec.minDS} : null,
+          sampling:sampling, events:events.slice(-12), rescreen:rescreen};
 }
 function riskLogFor(d){
   var sh = riskSheets_(), gid = String(d.group || "");
