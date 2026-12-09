@@ -1660,6 +1660,7 @@ function render(){
     document.getElementById('app').innerHTML=buildPage()+overlays+(user?buildDialog():'');
     bindEvents(); if(user){ bindQuality(); bindDialog(); bindAnalytics(); }
     try{ tmAfterRender(); }catch(e){ console.error(e); }
+    try{ rkAfterRender(); }catch(e){ console.error(e); }
   }
   finally{ rendering=false; }
 }
@@ -2831,6 +2832,7 @@ function buildDashboard(){
   if(page==='reports'&&can('reports')) return shell(pageHead('reports')+buildReportsCard());
   if(page==='defects') return shell(buildDefectsPage());
   if(page==='inspections') return shell(buildInspectionsPage());
+  if(page==='risk'&&pageAllowed('risk')) return shell(pageHead('risk')+buildRiskPage());
   if(page==='insights') return shell(buildInsightsPage());
   if(page==='capa') return shell(buildCapaPage());
   return shell(buildExecDashboard());
@@ -3593,12 +3595,13 @@ function buildFlow(g,isAdmin){
   const faiTxt=faiSt?`${faiSt==='Pass'?'Passed':faiSt==='Fail'?'Failed':faiSt}, 5 samples for the batch`:'Not done yet. 5 samples for the batch.';
   const faiCls=faiSt==='Pass'?'s-pass':faiSt==='Fail'?'s-fail':faiSt?'s-wait':'s-na';
   const faiAct=can('fai')?`<button class="btn ${faiSt?'btn-ghost':'btn-primary'} btn-sm faiBtn" data-batch="${esc(g.name)}">${faiSt?'Edit FAI':'Start FAI'}</button>`:faiSt?`<button class="btn btn-ghost btn-sm faiBtn" data-batch="${esc(g.name)}">View FAI</button>`:'';
-  const sampTxt=locked?'Locked until BOM verification passes':`${g.completed} of ${g.totalLots} lots inspected`;
+  const riskG=(g.lots.find(l=>l.riskGroup)||{}).riskGroup||'';
+  const sampTxt=riskG?`Risk batch: 100% rescreening (${esc(riskG)}). Lot sampling stopped.`:locked?'Locked until BOM verification passes':`${g.completed} of ${g.totalLots} lots inspected`;
   const sampCls=locked?'s-lock':(g.completed===g.totalLots&&g.totalLots?(g.failLots?'s-fail':'s-pass'):'s-wait');
   let h=`<div class="flow" aria-label="Batch inspection flow">
     <div class="step ${cls}"><div class="step-n">1</div><div><div class="step-t">BOM verification</div><div class="step-s">${txt}</div>${act?`<div class="step-a">${act}</div>`:''}</div></div>
     <div class="step ${faiCls}"><div class="step-n">2</div><div><div class="step-t">FAI inspection</div><div class="step-s">${faiTxt}</div>${faiAct?`<div class="step-a">${faiAct}</div>`:''}</div></div>
-    <div class="step ${sampCls}"><div class="step-n">3</div><div><div class="step-t">Sampling inspection</div><div class="step-s">${sampTxt}</div></div></div>
+    <div class="step ${sampCls}"><div class="step-n">3</div><div><div class="step-t">Sampling inspection</div><div class="step-s">${sampTxt}</div>${riskG&&can('sampling')?`<div class="step-a"><button class="btn btn-primary btn-sm navGo" data-go="risk">Open rescreening</button></div>`:''}</div></div>
   </div>`;
   if(bomResult&&bomResult.batch===g.name) h+=buildBomResult();
   return h;
@@ -3962,9 +3965,10 @@ function buildLotDetail(lot,isAdmin){
       <div><div class="ld-title">${esc(lot.lotNumber)}</div><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${lotBadge(lot)}${holdsBadge(lot)}${draft?`<span class="badge badge-open">Draft, ${draft.samples.filter(s=>s.serial).length} of ${draft.samples.length} samples</span>`:''}</div><div class="live-note" data-live="${esc(key)}"></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${canInspect&&samplingLocked(lot.batchName)?`<span class="text-muted">Sampling starts after BOM verification passes</span>`:''}
-        ${canInspect&&!samplingLocked(lot.batchName)&&earlierOpen(lot)?`<span class="text-muted">Lots are inspected in sequence: inspect ${esc(earlierOpen(lot).lotNumber)} first</span>`:''}
-        ${canInspect&&!samplingLocked(lot.batchName)&&!earlierOpen(lot)?`<button class="btn btn-primary btn-sm startBtn" data-ri="${ri}">${draft?'Resume inspection':lot.status==='Reoffered'?`Inspect reoffer (round ${round})`:'Start inspection'}</button>`:''}
-        ${lot.status==='Hold'&&can('sampling')?`<button class="btn btn-primary btn-sm reworkBtn" data-ri="${ri}">Record rework and reoffer</button>`:''}
+        ${lot.riskGroup?`<span class="text-muted">Risk batch under 100% rescreening (${esc(lot.riskGroup)}). Lot sampling is stopped.</span>${can('sampling')?`<button class="btn btn-primary btn-sm navGo" data-go="risk">Open rescreening</button>`:''}`:''}
+        ${!lot.riskGroup&&canInspect&&!samplingLocked(lot.batchName)&&earlierOpen(lot)?`<span class="text-muted">Lots are inspected in sequence: inspect ${esc(earlierOpen(lot).lotNumber)} first</span>`:''}
+        ${!lot.riskGroup&&canInspect&&!samplingLocked(lot.batchName)&&!earlierOpen(lot)?`<button class="btn btn-primary btn-sm startBtn" data-ri="${ri}">${draft?'Resume inspection':lot.status==='Reoffered'?`Inspect reoffer (round ${round})`:'Start inspection'}</button>`:''}
+        ${!lot.riskGroup&&lot.status==='Hold'&&can('sampling')?`<button class="btn btn-primary btn-sm reworkBtn" data-ri="${ri}">Record rework and reoffer</button>`:''}
         ${isAdmin&&lot.result==='FAIL'?`<button class="btn btn-ghost btn-sm holdLotBtn" data-ri="${ri}">Move to hold for rework</button>`:''}
         ${isAdmin?`<button class="btn btn-ghost btn-sm editBtn" data-ri="${ri}">Edit lot</button><button class="btn btn-ghost btn-sm delLotBtn" data-ri="${ri}" style="color:var(--fail)">Delete lot</button>`:''}
         <button class="btn btn-ghost btn-sm lotCloseBtn" aria-label="Close lot details">Close</button>
@@ -5828,6 +5832,205 @@ function showSummary(){
   document.getElementById('app').classList.add('hidden');
   document.getElementById('summaryScreen').classList.remove('hidden');
 }
+
+// ═══════════════════════════════════════════════════════════
+// RISK BATCHES: 100% rescreening of mixed, repaired units
+// ═══════════════════════════════════════════════════════════
+const rk={list:null,loading:false,groupId:null,offer:null,units:null,spec:null,filter:'Pending',q:'',edit:null,offerForm:false,offerText:'',offerNote:'',createForm:false,log:null,saving:false,scan:''};
+EXTRA_NAV.work.push(['risk','Rescreening','shield',()=>can('sampling'),()=>rk.list?rk.list.offers.filter(o=>o.status==='Open').reduce((a,o)=>a+o.pending,0):0]);
+PAGE_MODULE.risk='sampling';
+PAGE_INFO.risk={t:'Rescreening (100% inspection)',d:'Risk batches: every unit SDMC offers is inspected and recorded one by one. Units that pass are released; failed units go back to SDMC.'};
+function rkGroup(){ return rk.list&&(rk.list.groups.find(g=>g.id===rk.groupId)||rk.list.groups.find(g=>g.status==='Open')||rk.list.groups[0]); }
+async function rkLoad(force){
+  if(rk.loading||(rk.list&&!force)) return;
+  rk.loading=true; const r=await api('riskList'); rk.loading=false;
+  rk.list=r.ok?r:{groups:[],offers:[],error:r.error||'Could not load rescreening'};
+  if(page==='risk') render();
+}
+async function rkOpenOffer(id){
+  rk.offer={id}; rk.units=null; rk.edit=null; rk.filter='Pending'; rk.q=''; render();
+  const r=await api('riskUnits',{offer:id});
+  if(!r.ok){ toast(r.error||'Could not open the offer','err'); rk.offer=null; render(); return; }
+  rk.offer=r.offer; rk.units=r.units; rk.spec=r.spec; render(); setTimeout(()=>document.getElementById('rkScan')?.focus(),0);
+}
+function rkBadge(res){ return res==='Pass'?'<span class="badge badge-pass">Pass</span>':res==='Fail'?'<span class="badge badge-fail">Fail</span>':'<span class="badge badge-open">Waiting</span>'; }
+function buildRiskPage(){
+  if(rk.list==null) return '<div class="card">Loading…</div>';
+  if(rk.list.error) return `<div class="card"><div class="err">${esc(rk.list.error)}</div></div>`;
+  if(rk.offer) return buildRiskOffer();
+  const gs=rk.list.groups, g=rkGroup();
+  let h='';
+  if(gs.length>1) h+=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${gs.map(x=>`<button class="btn ${g&&x.id===g.id?'btn-primary':'btn-ghost'} btn-sm" type="button" data-rk="group" data-id="${esc(x.id)}">${esc(x.id)} · ${esc(x.status)}</button>`).join('')}</div>`;
+  if(!g) h+=`<section class="card rv" style="--i:1"><p class="text-muted" style="margin:0">No risk batch yet. ${isAdminUser()?'Put batches under 100% rescreening below.':'An admin puts a batch under 100% rescreening.'}</p></section>`;
+  else {
+    const s=g.stats, pct=g.total?Math.round(s.passed/g.total*100):0;
+    const offers=rk.list.offers.filter(o=>o.group===g.id).slice().reverse();
+    h+=`<section class="card rv" style="--i:1">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+        <div><div class="card-sub">${esc(g.id)} · ${esc(g.status)}</div><h2 style="margin:2px 0 4px;font-size:20px">${esc(g.name)}</h2>
+          <div class="text-muted">${esc(g.model)} · batches ${g.batches.map(esc).join(' + ')} · lot sampling stopped for these batches${g.note?' · '+esc(g.note):''}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${g.status==='Open'?`<button class="btn btn-primary" type="button" data-rk="offerForm">Record units offered</button>`:''}
+          <button class="btn btn-ghost" type="button" data-rk="xlsx">${ico('download')} Download results</button>
+          <button class="btn btn-ghost" type="button" data-rk="log">${rk.log?'Hide history':'History'}</button></div>
+      </div>
+      <div class="kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:14px">
+        ${[['To rescreen',g.total,''],['Released (OBA pass)',s.passed,'var(--pass)'],['Waiting for inspection',s.pending,'var(--open)'],['Failed, back to SDMC',s.failed,'var(--fail)'],['Remaining to release',s.remaining,'']].map(([l,v,c])=>`<div style="padding:12px;border:1px solid var(--line);border-radius:12px"><div class="text-muted" style="font-size:12px">${l}</div><div style="font:700 24px var(--font-display);${c?'color:'+c:''}">${v}</div></div>`).join('')}
+      </div>
+      <div style="margin-top:12px;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Released"><div style="height:100%;width:${pct}%;background:var(--pass)"></div></div>
+      <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">${pct}% released. A unit's latest result counts; a failed unit offered again replaces its earlier result.</p>
+    </section>`;
+    if(rk.offerForm){
+      const n=String(rk.offerText).split(/[\s,;]+/).filter(Boolean).length;
+      h+=`<section class="card rv" style="--i:2"><div class="card-sub">Record units offered by SDMC</div>
+        <p class="text-muted" style="margin:4px 0 10px">Paste or scan the serial numbers of the units SDMC passed after repair, one per line. Don't include units SDMC failed.</p>
+        <textarea id="rkOfferText" class="field mono" rows="8" placeholder="121310267709517&#10;121310260306873">${esc(rk.offerText)}</textarea>
+        <div class="text-muted" style="margin:6px 0">${n} serial number${n===1?'':'s'}</div>
+        <div class="fg"><label class="lbl" for="rkOfferNote">Note (SDMC record, date)</label><input id="rkOfferNote" class="field" value="${esc(rk.offerNote)}" placeholder="e.g. SDMC 200 units repair record, 09 Dec"></div>
+        <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button" data-rk="offerSave" ${rk.saving?'disabled':''}>Record offer</button><button class="btn btn-ghost" type="button" data-rk="offerCancel">Cancel</button></div></section>`;
+    }
+    h+=`<section class="card rv" style="--i:3"><div class="card-sub">Offers</div>
+      ${offers.length?`<div class="bx-tw"><table class="res-table bx-tbl"><thead><tr><th>Offer</th><th>Offered</th><th>By</th><th class="num">Units</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Waiting</th><th>Status</th><th></th></tr></thead><tbody>
+        ${offers.map(o=>`<tr><td class="mono">${esc(o.id)}</td><td>${o.time?esc(new Date(o.time).toLocaleString([],{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})):''}${o.note?`<div class="text-muted" style="font-size:12px">${esc(o.note)}</div>`:''}</td><td>${esc(o.by)}</td><td class="num">${o.units}</td><td class="num">${o.passed}</td><td class="num">${o.failed}</td><td class="num">${o.pending}</td><td>${o.status==='Open'?'<span class="badge badge-open">Open</span>':'<span class="badge badge-pass">Closed</span>'}</td>
+          <td class="bx-act"><button class="btn ${o.status==='Open'&&o.pending?'btn-primary':'btn-ghost'} btn-sm" type="button" data-rk="open" data-id="${esc(o.id)}">${o.status==='Open'?(o.pending?'Inspect':'Review and close'):'View'}</button></td></tr>`).join('')}
+      </tbody></table></div>`:'<p class="text-muted" style="margin:6px 0 0">No units offered yet. Use Record units offered when SDMC hands over repaired units.</p>'}</section>`;
+    if(rk.log) h+=`<section class="card rv" style="--i:4"><div class="card-sub">History</div>${rk.log.length?`<div class="bx-tw"><table class="res-table bx-tbl"><thead><tr><th>Time</th><th>Event</th><th>Offer</th><th>Serial</th><th>Details</th><th>By</th></tr></thead><tbody>${rk.log.map(e=>`<tr><td>${e.t?esc(new Date(e.t).toLocaleString([],{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})):''}</td><td>${esc(e.ev)}</td><td class="mono">${esc(e.offer)}</td><td class="mono">${esc(e.serial)}</td><td>${esc(e.det)}</td><td>${esc(e.by)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="text-muted">Nothing yet.</p>'}</section>`;
+  }
+  if(isAdminUser()){
+    const taken=new Set(batches.filter(b=>b.riskGroup).map(b=>b.batchName));
+    const names=[...new Set(batches.filter(b=>b.status!=='Closed'||true).map(b=>b.batchName))].filter(n=>!taken.has(n));
+    h+=`<section class="card rv" style="--i:5"><div class="card-sub">Put batches under 100% rescreening</div>
+      ${rk.createForm?`<p class="text-muted" style="margin:4px 0 8px">Lot sampling stops for the chosen batches. Units already released by sampling stay released; the rest are rescreened unit by unit.</p>
+        <div class="acc-grid">${names.map(n=>`<label class="acc-item"><input type="checkbox" class="rkB" value="${esc(n)}"> <span>${esc(n)}</span></label>`).join('')}</div>
+        <div class="form-2" style="margin-top:10px"><div class="fg"><label class="lbl" for="rkName">Name (optional)</label><input id="rkName" class="field" placeholder="e.g. LH3G Oct rework, black dot"></div>
+        <div class="fg"><label class="lbl" for="rkNote">Reason</label><input id="rkNote" class="field" placeholder="e.g. SDMC repaired units of both batches together"></div></div>
+        <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button" data-rk="create">Start 100% rescreening</button><button class="btn btn-ghost" type="button" data-rk="createCancel">Cancel</button></div>`
+      :`<button class="btn btn-ghost btn-sm" type="button" data-rk="createForm">Choose batches…</button>`}</section>`;
+  }
+  return h;
+}
+function rkBdText(u){ return u.result==='Fail'?[u.remark,u.bd&&!/^No Black Dot|^Not visible/.test(u.bd)?u.bd:''].filter(Boolean).join(' · '):(u.bd||''); }
+function buildRiskOffer(){
+  const o=rk.offer;
+  if(!rk.units) return `<section class="card"><button class="btn btn-ghost btn-sm" type="button" data-rk="back">← Back</button><p class="text-muted">Loading ${esc(o.id)}…</p></section>`;
+  const us=rk.units, cnt=k=>us.filter(u=>k==='all'||(k==='Pending'?u.result==='Pending':u.result===k)).length;
+  const q=rk.q.trim(), shown=us.filter(u=>(rk.filter==='all'||(rk.filter==='Pending'?u.result==='Pending':u.result===rk.filter))&&(!q||u.serial.includes(q)));
+  const open=o.status==='Open', pend=cnt('Pending');
+  const editor=u=>{ const e=rk.edit;
+    const cp=(k,l)=>`<label class="fg" style="margin:0"><span class="lbl">${l}</span><select class="field rkE" data-k="${k}"><option ${e[k]!=='Fail'?'selected':''}>Pass</option><option ${e[k]==='Fail'?'selected':''}>Fail</option></select></label>`;
+    return `<tr class="rk-edit"><td colspan="5"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">${cp('aes','Aesthetic')}${cp('general','General')}${cp('func','Functional')}${cp('screen','Screen')}</div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:10px 0">
+        <span class="lbl" style="margin:0">Black dot</span>
+        ${[['none','No black dot'],['hidden','Not visible at 2 m'],['visible','Visible at 2 m']].map(([v,l])=>`<label style="display:flex;gap:6px;align-items:center"><input type="radio" name="rkBd" class="rkBd" value="${v}" ${e.bd===v?'checked':''}> ${l}</label>`).join('')}</div>
+      ${e.bd==='visible'?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px">
+        <label class="fg" style="margin:0"><span class="lbl">D (mm)</span><input class="field rkE" data-k="D" inputmode="decimal" value="${esc(e.D||'')}"></label>
+        <label class="fg" style="margin:0"><span class="lbl">N (spots)</span><input class="field rkE" data-k="N" inputmode="numeric" value="${esc(e.N||'')}"></label>
+        <label class="fg" style="margin:0"><span class="lbl">DS (mm)</span><input class="field rkE" data-k="DS" inputmode="decimal" value="${esc(e.DS||'')}"></label>
+        <label class="fg" style="margin:0"><span class="lbl">Area</span><select class="field rkE" data-k="area">${['A','B','A+B'].map(a=>`<option ${e.area===a?'selected':''}>${a}</option>`).join('')}</select></label></div>
+        <p class="text-muted" style="margin:0 0 10px;font-size:12.5px">Limits for ${esc(rk.spec&&rk.spec.name||'')}: D ≤ ${rk.spec?rk.spec.maxD:'?'} mm, N ≤ ${rk.spec?rk.spec.maxN:'?'}, DS ≥ ${rk.spec?rk.spec.minDS:'?'} mm.</p>`:''}
+      <label class="fg"><span class="lbl">Note (required for a fail)</span><input class="field rkE" data-k="remark" value="${esc(e.remark||'')}" placeholder="What and where, e.g. black dot centre, 1 spot"></label>
+      <div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm" type="button" data-rk="save" ${rk.saving?'disabled':''}>Save result</button><button class="btn btn-ghost btn-sm" type="button" data-rk="cancelEdit">Cancel</button></div></td></tr>`; };
+  return `<section class="card rv" style="--i:1">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+      <div><button class="btn btn-ghost btn-sm" type="button" data-rk="back">← ${esc(o.group)}</button>
+        <h2 style="margin:8px 0 2px;font-size:20px">${esc(o.id)}: ${us.length} units offered</h2>
+        <div class="text-muted">${o.time?esc(new Date(o.time).toLocaleString()):''} by ${esc(o.by)}${o.note?' · '+esc(o.note):''} · ${open?'Open':'Closed '+(o.closed?esc(new Date(o.closed).toLocaleString()):'')+' by '+esc(o.closedBy)}</div></div>
+      ${open?`<button class="btn ${pend?'btn-ghost':'btn-primary'}" type="button" data-rk="close" ${pend?'disabled title="Inspect every unit first"':''}>Close offer and release passed units</button>`:''}
+    </div>
+    ${open?`<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:14px">
+      <div class="fg" style="margin:0;flex:1;min-width:240px"><label class="lbl" for="rkScan">Scan the unit you are inspecting</label><input id="rkScan" class="field mono" inputmode="numeric" autocomplete="off" placeholder="Scan, then Enter: opens the unit's checklist" value="${esc(rk.scan)}"></div></div>
+      <p class="text-muted" style="margin:6px 0 0;font-size:12.5px">The checklist opens with every checkpoint Pass and no black dot. Change what failed, then press Enter or Save result. Units not in this offer are refused.</p>`:''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 8px">${[['Pending','Waiting'],['Fail','Fail'],['Pass','Pass'],['all','All']].map(([k,l])=>`<button class="btn ${rk.filter===k?'btn-primary':'btn-ghost'} btn-sm" type="button" data-rk="filter" data-v="${k}">${l} ${cnt(k)}</button>`).join('')}
+      <input class="field" id="rkQ" style="max-width:220px;margin-left:auto" placeholder="Find a serial" value="${esc(rk.q)}"></div>
+    <div class="bx-tw"><table class="res-table bx-tbl"><thead><tr><th>Serial</th><th>Result</th><th>Details</th><th>Inspected</th><th></th></tr></thead><tbody>
+      ${shown.map(u=>`<tr id="rk-${esc(u.serial)}"><td class="mono">${esc(u.serial)}</td><td>${rkBadge(u.result)}</td><td>${esc(rkBdText(u))}</td><td class="text-muted">${u.by?esc(u.by)+(u.time?', '+esc(new Date(u.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})):''):''}</td>
+        <td class="bx-act">${open?`<button class="btn btn-ghost btn-sm" type="button" data-rk="edit" data-s="${esc(u.serial)}">${u.result==='Pending'?'Inspect…':'Change…'}</button>`:''}</td></tr>${rk.edit&&rk.edit.serial===u.serial?editor(u):''}`).join('')||`<tr><td colspan="5" class="text-muted">${rk.filter==='Pending'?'Every unit is inspected.':'Nothing here.'}</td></tr>`}
+    </tbody></table></div></section>`;
+}
+async function rkSave(serial,vals){
+  if(rk.saving) return; rk.saving=true;
+  const r=await api('riskInspect',Object.assign({offer:rk.offer.id,serial},vals));
+  rk.saving=false;
+  if(!r.ok){ toast(r.error||'Could not save','err'); render(); return false; }
+  const u=rk.units.find(x=>x.serial===serial);
+  if(u) Object.assign(u,{result:r.result,bd:r.bd,remark:r.remark,by:r.by,time:r.time});
+  const fromScan=rk.edit&&rk.edit.fromScan;
+  rk.edit=null; if(rk.list) rk.list=null;   // stats changed; reload when going back
+  if(fromScan){ rk.q=''; rk.filter='Pending'; setTimeout(()=>document.getElementById('rkScan')?.focus(),0); }
+  toast(`${serial}: ${r.result}${r.edited?' (changed)':''}`, r.result==='Pass'?undefined:'err');
+  render(); return true;
+}
+function rkEditVals(){
+  const e=rk.edit, bd=e.bd||'none';
+  return {aes:e.aes||'Pass',general:e.general||'Pass',func:e.func||'Pass',screen:e.screen||'Pass',remark:e.remark||'',
+    bdIn:{noDot:bd==='none',visible:bd==='visible',D:e.D,N:e.N,DS:e.DS,area:e.area||'A'}};
+}
+function rkAfterRender(){
+  if(page!=='risk'||!user) return;
+  if(rk.list==null&&!rk.loading) rkLoad();
+  const sc=document.getElementById('rkScan');
+  if(sc&&!sc.dataset.b){ sc.dataset.b=1;
+    sc.addEventListener('input',()=>{ rk.scan=sc.value; });
+    sc.addEventListener('keydown',async e=>{ if(e.key!=='Enter') return; e.preventDefault();
+      const s=String(sc.value).replace(/\D/g,''); if(!s) return;
+      const u=rk.units&&rk.units.find(x=>x.serial===s);
+      if(!u){ toast(`${s} is not in ${rk.offer.id}. Check the unit.`,'err'); sc.select(); return; }
+      rk.scan='';
+      rk.edit={serial:s,bd:'none',aes:u.aes||'Pass',general:u.general||'Pass',func:u.func||'Pass',screen:u.screen||'Pass',remark:u.remark||'',fromScan:true};
+      rk.filter='all'; rk.q=s; render();
+      document.querySelector('[data-rk="save"]')?.focus();
+    }); }
+  const q=document.getElementById('rkQ'); if(q&&!q.dataset.b){ q.dataset.b=1; q.addEventListener('input',()=>{ rk.q=q.value; const pos=q.selectionStart; render(); const n=document.getElementById('rkQ'); if(n){ n.focus(); n.setSelectionRange(pos,pos); } }); }
+  const ot=document.getElementById('rkOfferText'); if(ot&&!ot.dataset.b){ ot.dataset.b=1; ot.addEventListener('input',()=>{ rk.offerText=ot.value; const c=ot.parentElement.querySelector('.text-muted+textarea+.text-muted')||ot.nextElementSibling; const n=String(ot.value).split(/[\s,;]+/).filter(Boolean).length; if(c) c.textContent=`${n} serial number${n===1?'':'s'}`; }); }
+  const on=document.getElementById('rkOfferNote'); if(on&&!on.dataset.b){ on.dataset.b=1; on.addEventListener('input',()=>{ rk.offerNote=on.value; }); }
+  document.querySelectorAll('.rkE').forEach(el=>{ if(el.dataset.b) return; el.dataset.b=1; el.addEventListener('input',()=>{ rk.edit[el.dataset.k]=el.value; }); el.addEventListener('change',()=>{ rk.edit[el.dataset.k]=el.value; }); });
+  document.querySelectorAll('.rkBd').forEach(el=>{ if(el.dataset.b) return; el.dataset.b=1; el.addEventListener('change',()=>{ rk.edit.bd=el.value; render(); }); });
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-rk]'); if(!b||page!=='risk') return;
+  const a=b.dataset.rk;
+  if(a==='group'){ rk.groupId=b.dataset.id; rk.log=null; render(); return; }
+  if(a==='offerForm'){ rk.offerForm=true; render(); setTimeout(()=>document.getElementById('rkOfferText')?.focus(),0); return; }
+  if(a==='offerCancel'){ rk.offerForm=false; render(); return; }
+  if(a==='offerSave'){
+    const g=rkGroup(); rk.saving=true; render();
+    const r=await api('riskOffer',{group:g.id,serials:rk.offerText,note:rk.offerNote});
+    rk.saving=false;
+    if(!r.ok){ toast(r.error||'Could not record the offer','err'); render(); return; }
+    toast(`${r.id}: ${r.units} units offered`); rk.offerForm=false; rk.offerText=''; rk.offerNote='';
+    await rkLoad(true); rkOpenOffer(r.id); return;
+  }
+  if(a==='open'){ rkOpenOffer(b.dataset.id); return; }
+  if(a==='back'){ rk.offer=null; rk.units=null; rk.edit=null; if(!rk.list) rkLoad(true); render(); return; }
+  if(a==='filter'){ rk.filter=b.dataset.v; render(); return; }
+  if(a==='pass'){ await rkSave(b.dataset.s,{aes:'Pass',general:'Pass',func:'Pass',screen:'Pass',bdIn:{noDot:true}}); return; }
+  if(a==='edit'){ const u=rk.units.find(x=>x.serial===b.dataset.s); rk.edit={serial:u.serial,bd:'none',aes:u.aes||'Pass',general:u.general||'Pass',func:u.func||'Pass',screen:u.screen||'Pass',remark:u.remark||''}; render(); return; }
+  if(a==='cancelEdit'){ rk.edit=null; render(); return; }
+  if(a==='save'){ await rkSave(rk.edit.serial,rkEditVals()); return; }
+  if(a==='close'){
+    const r=await api('riskCloseOffer',{offer:rk.offer.id});
+    if(!r.ok){ toast(r.error||'Could not close','err'); return; }
+    toast(`${r.id} closed: ${r.passed} released, ${r.failed} failed. ${r.remaining} of ${r.total} remaining.`);
+    rk.offer=null; rk.units=null; rk.list=null; rkLoad(true); render(); return;
+  }
+  if(a==='log'){ if(rk.log){ rk.log=null; render(); return; } const r=await api('riskLogFor',{group:rkGroup().id}); rk.log=r.ok?r.log:[]; render(); return; }
+  if(a==='xlsx'){
+    const g=rkGroup(); const r=await api('riskExport',{group:g.id}); if(!r.ok){ toast(r.error||'Could not export','err'); return; }
+    const cols=[{h:'Offer',w:10},{h:'Offered',w:18},{h:'Serial',w:18,text:true},{h:'Result',w:9},{h:'Aesthetic',w:10},{h:'General',w:10},{h:'Functional',w:11},{h:'Screen',w:9},{h:'Black dot',w:30},{h:'Note',w:36},{h:'Inspector',w:22},{h:'Inspected',w:18}];
+    const rows=r.units.map(u=>[u.offer,u.offerTime?new Date(u.offerTime).toLocaleString():'',u.serial,u.result,u.aes,u.general,u.func,u.screen,u.bd,u.remark,u.by,u.time?new Date(u.time).toLocaleString():'']);
+    const s=g.stats;
+    saveBlob(makeXlsx(cols,rows,'Rescreening',[[g.name,g.id],['Batches',g.batches.join(' + ')],['To rescreen',String(g.total),'Released',String(s.passed),'Failed',String(s.failed),'Waiting',String(s.pending),'Remaining',String(s.remaining)],['Downloaded',new Date().toLocaleString(),user?user.name:''],[]]),`Rescreening_${g.id}_${bxToday()}.xlsx`);
+    return;
+  }
+  if(a==='createForm'){ rk.createForm=true; render(); return; }
+  if(a==='createCancel'){ rk.createForm=false; render(); return; }
+  if(a==='create'){
+    const sel=[...document.querySelectorAll('.rkB')].filter(x=>x.checked).map(x=>x.value);
+    if(!sel.length){ toast('Choose at least one batch','err'); return; }
+    const r=await api('riskCreateGroup',{batches:sel,name:document.getElementById('rkName').value.trim(),note:document.getElementById('rkNote').value.trim()});
+    if(!r.ok){ toast(r.error||'Could not start rescreening','err'); return; }
+    toast(`${r.id}: ${r.total} units to rescreen`); rk.createForm=false; rk.groupId=r.id; await loadAll(); rkLoad(true); return;
+  }
+});
 
 // ═══════════════════════════════════════════════════════════
 // TEAM: who is online, live inspections, chat, attendance (admin)

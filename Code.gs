@@ -26,12 +26,13 @@ var MODULES        = ["bomverify","fai","sampling","reports","createbatch","mode
 var DEFAULT_ACCESS = ["bomverify","fai","sampling"];
 // Actions any signed-in user may call (reading, own password)
 // Actions that only read; every other successful action clears the cache
-var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","ping","chatSend","chatRead","chatHistory","teamChats","teamAttendance","getBomVerification","getBomDraft",
+var READ_ACTIONS = ["login","logout","whoami","bootstrap","getBatches","getModels","modelInsights","getBomList","getBom","getBomRev","getNotify","ping","chatSend","chatRead","chatHistory","teamChats","teamAttendance","riskList","riskUnits","riskLogFor","riskExport","riskInspect","getBomVerification","getBomDraft",
                     "getLotUnits","checkSerial","getFaiSpec","getFai","listUsers","scanDuplicates","searchRecords","qListAll","qLogFor","qAnalytics"];
 var ALWAYS_ACTIONS = ["qListAll","qLogFor","qAnalytics","bootstrap","modelInsights","logout","whoami","getBatches","getModels","getBomList","getBomVerification","getLotUnits","changePassword","getFaiSpec","getFai","getBom","getBomRev","ping","chatSend","chatRead","chatHistory"];
 // recordRework (rework data + reoffer) belongs to the sampling module
 // Actions unlocked by a module; everything not listed here or above is admin only
 var ACTION_MODULE  = {getBom:"bomverify", submitBomVerification:"bomverify", getBomDraft:"bomverify", saveBomDraft:"bomverify",
+                      riskList:"sampling", riskUnits:"sampling", riskLogFor:"sampling", riskExport:"sampling", riskOffer:"sampling", riskInspect:"sampling", riskCloseOffer:"sampling",
                       checkSerial:"sampling", submitLot:"sampling", inspectHeldUnit:"sampling", recordRework:"sampling", setOfferedQty:"sampling",
                       saveFai:"fai", saveFaiSpec:"models",
                       createBatch:"createbatch",
@@ -270,6 +271,14 @@ function doPost(e){
     }
     if(action === "getNotify") result = getNotify();
     if(action === "ping") result = ping(data);
+    if(action === "riskList") result = riskList(data);
+    if(action === "riskCreateGroup") result = riskCreateGroup(data);
+    if(action === "riskOffer") result = riskOffer(data);
+    if(action === "riskUnits") result = riskUnits(data);
+    if(action === "riskInspect") result = riskInspect(data);
+    if(action === "riskCloseOffer") result = riskCloseOffer(data);
+    if(action === "riskLogFor") result = riskLogFor(data);
+    if(action === "riskExport") result = riskExport(data);
     if(action === "chatSend") result = chatSend(data);
     if(action === "chatRead") result = chatRead(data);
     if(action === "chatHistory") result = chatHistory(data);
@@ -698,6 +707,7 @@ function getBatches(){
       bomStatus     : String(r[COL_BOM_STATUS-1]||""),
       bomVerId      : String(r[COL_BOM_VER-1]||""),
       bomRev        : String(r[COL_BOM_REV-1] === undefined ? "" : r[COL_BOM_REV-1]).trim(),
+      riskGroup     : String(r[COL_RISK-1] || "").trim(),
       faiStatus     : String(r[COL_FAI_STATUS-1]||""),
       round         : Number(r[COL_ROUND-1]) || 1,
       reofferSerials: String(r[COL_REOFFER-1]||"").split(",").map(function(x){ return x.trim(); }).filter(String),
@@ -892,6 +902,7 @@ function submitLotLocked_(d){
   if(lotRow < 0) return {ok:false, error:"Lot not found. Refresh and try again."};
   var status = String(bRows[lotRow][5]);
   if(status === 'Closed') return {ok:false, error:'This lot is already submitted and closed. Duplicate submission blocked.'};
+  var riskErr = riskBlock_(bRows[lotRow]); if(riskErr) return {ok:false, error:riskErr};
   if(status === 'Hold') return {ok:false, error:'This lot is on hold. Record the rework data to reoffer it.'};
   // Flow gate: sampling needs BOM verification passed (or waived) for batches created with the flow
   var bs = String(bRows[lotRow][COL_BOM_STATUS-1]||"");
@@ -1019,6 +1030,7 @@ function recordRework(d){
     var bRows = bsh.getDataRange().getValues();
     var lotRow = lotRowOf_(bRows, d.batchName, d.lotNumber);
     if(lotRow < 0) return {ok:false, error:"Lot not found. Refresh and try again."};
+    var riskErr = riskBlock_(bRows[lotRow]); if(riskErr) return {ok:false, error:riskErr};
     if(String(bRows[lotRow][5]) !== "Hold") return {ok:false, error:"Only a lot on hold can be reworked."};
     var thisBatch = String(bRows[lotRow][0]), thisLot = String(bRows[lotRow][1]);
     var round = Number(bRows[lotRow][COL_ROUND-1]) || 1;
@@ -1097,6 +1109,7 @@ function setOfferedQty(d){
     var v = bsh.getDataRange().getValues();
     var lotRow = lotRowOf_(v, d.batchName, d.lotNumber);
     if(lotRow < 0) return {ok:false, error:"Lot not found. Refresh and try again."};
+    var riskErr = riskBlock_(v[lotRow]); if(riskErr) return {ok:false, error:riskErr};
     var batch = String(v[lotRow][0]);
     var qty = parseInt(d.qty, 10), size = Number(v[lotRow][2]) || FIXED_LOT;
     if(!(qty >= 1) || qty > FIXED_LOT) return {ok:false, error:"Offered quantity must be between 1 and " + FIXED_LOT + "."};
@@ -4558,7 +4571,8 @@ var NOTIFY_EVENTS = [
   ["bomChange", "ECN, BOM lock and BOM changes"],
   ["batch",     "Batch created"],
   ["defect",    "Defects logged or moved"],
-  ["capa",      "CAPA created, moved or approved"]
+  ["capa",      "CAPA created, moved or approved"],
+  ["risk",      "Risk batches: units offered and 100% rescreening results"]
 ];
 var NOTIFY_KEYS = ["chat_webhook", "active", "events", "summary_hour", "portal_url"];
 function notifySheet_(){
@@ -4640,6 +4654,10 @@ function notifyMessage_(action, d, r){
   if(action === "qSaveCapa" && !d.id) return {ev: "capa", thread: "quality", who: who, text: "🧭 *CAPA opened* · " + nClean_(r.id, 30) + (d.fields && d.fields.Title ? ": " + nClean_(d.fields.Title, 120) : "")};
   if(action === "qMoveCapa") return {ev: "capa", thread: "quality", who: who, text: (r.status === "Awaiting Approval" ? "🖊 *CAPA waiting for approval* · " : "↪️ *CAPA moved* · ") + nClean_(r.id, 30) + " → " + nClean_(r.status, 40)};
   if(action === "qApproveCapa") return {ev: "capa", thread: "quality", who: who, text: (d.approve ? "✅ *CAPA approved* · " : "↩️ *CAPA sent back* · ") + nClean_(r.id, 30) + " → " + nClean_(r.status, 40)};
+  if(action === "riskCreateGroup") return {ev:"risk", thread:"risk-" + r.id, who:who, text:"⚠️ *Risk batch, 100% rescreening* · " + nClean_(r.id, 20) + "\n" + (d.batches || []).map(function(x){ return nClean_(x, 60); }).join(" + ") + " · " + r.total + " units to inspect one by one; lot sampling stopped"};
+  if(action === "riskOffer") return {ev:"risk", thread:"risk-" + r.group, who:who, text:"📦 *" + r.units + " units offered for 100% inspection* · " + nClean_(r.id, 20) + "\n" + nClean_(r.groupName, 120) + (r.reoffered ? " · " + r.reoffered + " offered again after an earlier fail" : "")};
+  if(action === "riskCloseOffer") return {ev:"risk", thread:"risk-" + r.group, who:who, text:(r.failed ? "🟠" : "✅") + " *" + nClean_(r.id, 20) + " inspected* · " + r.passed + " passed, " + r.failed + " failed of " + r.units +
+      "\n" + nClean_(r.groupName, 120) + ": " + r.released + " of " + r.total + " released, " + r.remaining + " remaining" + (r.failedSerials.length ? "\nFailed: " + r.failedSerials.slice(0, 15).map(function(x){ return nClean_(x, 120); }).join("; ") : "")};
   if(action === "bom" && r.write){
     var fn = String(d.fn || ""), a = d.args || {}, x = r.data || {}, p = a.payload || {};
     var model = nClean_(x.model || a.model || p.model, 40);
@@ -4659,7 +4677,7 @@ function notifyMessage_(action, d, r){
 /** Called by doPost after a successful action. */
 function notifyAfter_(action, d, r){
   try{
-    if(["submitLot","holdLot","recordRework","inspectHeldUnit","saveFai","submitBomVerification","createBatch","bom"].indexOf(action) < 0 && !/^q(Create|Save|Move|Approve)/.test(action)) return;
+    if(["submitLot","holdLot","recordRework","inspectHeldUnit","saveFai","submitBomVerification","createBatch","bom","riskCreateGroup","riskOffer","riskCloseOffer"].indexOf(action) < 0 && !/^q(Create|Save|Move|Approve)/.test(action)) return;
     var cfg = notifySettings_();
     if(!cfg.active || !cfg.webhook) return;
     var m = notifyMessage_(action, d, r);
@@ -5025,4 +5043,189 @@ function teamAttendance(d){
   rows.forEach(function(r){ r.lots = lotsBy[r.day + "|" + r.n] || 0; });
   rows.sort(function(x, y){ return x.day < y.day ? 1 : x.day > y.day ? -1 : x.n.localeCompare(y.n); });
   return {ok:true, rows: rows, online: readPresence_()};
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   RISK BATCHES: 100% rescreening
+   A risk group joins one or more batches whose units are mixed (e.g. SDMC repaired units of two
+   batches together). Sampling stops for those batches. SDMC offers repaired units in tranches;
+   OBA inspects every offered unit (same checkpoints and black dot rules as sampling) and the result
+   is recorded against the unit. Units passed by OBA are released; failed units go back to SDMC
+   and can be offered again. Released = units passed, up to the group's total quantity.
+   Tabs: RiskGroups, RiskOffers, RiskUnits, RiskLog.  Batches column V (RiskGroup) marks the batches.
+   ═══════════════════════════════════════════════════════════════════════ */
+var COL_RISK = 22;
+var RG_HDR = ["ID","Name","Batches","Model","Total_Qty","Status","Created","Created_By","Note"];
+var RO_HDR = ["ID","Group","Time","Units","Offered_By","Note","Status","Closed","Closed_By"];
+var RU_HDR = ["Offer","Group","Serial","Result","Aesthetic","General","Functional","Screen","Black_Dot","Remark","Inspector","Time","BD_Input","Edits"];
+var RL_HDR = ["Time","Group","Offer","Serial","Event","Details","By"];
+function riskSheets_(){
+  return {g: getOrCreateSheet("RiskGroups", RG_HDR), o: getOrCreateSheet("RiskOffers", RO_HDR),
+          u: getOrCreateSheet("RiskUnits", RU_HDR), l: getOrCreateSheet("RiskLog", RL_HDR)};
+}
+function riskLog_(sh, group, offer, serial, ev, det, by){ sh.l.appendRow([new Date(), group, offer, serial ? "'" + serial : "", ev, safe_(det, 1000), by]); }
+function riskRows_(sh, hdr){ var v = sh.getDataRange().getValues(); return v.slice(1).filter(function(r){ return String(r[0]).trim() !== ""; }); }
+function riskGroupsAll_(sh){
+  return riskRows_(sh.g).map(function(r){ return {id:String(r[0]), name:String(r[1]), batches:String(r[2]).split(/\s*,\s*/).filter(String), model:String(r[3]),
+    total:Number(r[4])||0, status:String(r[5]||"Open"), created:r[6] instanceof Date ? r[6].getTime() : null, by:String(r[7]), note:String(r[8]||"")}; });
+}
+function riskOffersAll_(sh){
+  return riskRows_(sh.o).map(function(r){ return {id:String(r[0]), group:String(r[1]), time:r[2] instanceof Date ? r[2].getTime() : null, units:Number(r[3])||0,
+    by:String(r[4]), note:String(r[5]||""), status:String(r[6]||"Open"), closed:r[7] instanceof Date ? r[7].getTime() : null, closedBy:String(r[8]||"")}; });
+}
+function riskUnitsAll_(sh){
+  var v = sh.u.getDataRange().getValues(), out = [];
+  for(var i = 1; i < v.length; i++){ var r = v[i]; if(String(r[0]).trim() === "") continue;
+    out.push({row:i+1, offer:String(r[0]), group:String(r[1]), serial:String(r[2]).replace(/^'/, ""), result:String(r[3]||"Pending"),
+      aes:String(r[4]||""), general:String(r[5]||""), func:String(r[6]||""), screen:String(r[7]||""), bd:String(r[8]||""), remark:String(r[9]||""),
+      by:String(r[10]||""), time:r[11] instanceof Date ? r[11].getTime() : null, edits:Number(r[13])||0}); }
+  return out;
+}
+/* per group: latest result per serial decides */
+function riskStats_(g, offers, units){
+  var latest = {}, offerOrder = {};
+  offers.forEach(function(o, i){ offerOrder[o.id] = i; });
+  units.filter(function(u){ return u.group === g.id; }).forEach(function(u){
+    var p = latest[u.serial]; if(!p || offerOrder[u.offer] >= offerOrder[p.offer]) latest[u.serial] = u; });
+  var s = {offered:0, passed:0, failed:0, pending:0, offers:0, openOffers:0};
+  Object.keys(latest).forEach(function(k){ var u = latest[k]; if(u.result === "Pass") s.passed++; else if(u.result === "Fail") s.failed++; else s.pending++; });
+  s.offered = units.filter(function(u){ return u.group === g.id; }).length;
+  offers.forEach(function(o){ if(o.group === g.id){ s.offers++; if(o.status === "Open") s.openOffers++; } });
+  s.remaining = Math.max(0, g.total - s.passed);
+  s.latest = latest;
+  return s;
+}
+function riskGroupOf_(batchRow){ return String(batchRow[COL_RISK-1] || "").trim(); }
+function riskBlock_(bRow){
+  var rg = riskGroupOf_(bRow);
+  return rg ? "This is a risk batch under 100% rescreening (" + rg + "). Inspect its units on the Rescreening page; lot sampling is stopped." : "";
+}
+function riskMonths_(batches){
+  var v = getOrCreateSheet("Batches", []).getDataRange().getValues(), m = {};
+  for(var i = 1; i < v.length; i++) if(batches.indexOf(String(v[i][0])) > -1){ [v[i][12], v[i][14]].map(mmyy_).forEach(function(x){ if(x) m[x] = 1; }); }
+  return Object.keys(m);
+}
+
+/* actions */
+function riskList(d){
+  var sh = riskSheets_(), groups = riskGroupsAll_(sh), offers = riskOffersAll_(sh), units = riskUnitsAll_(sh);
+  return {ok:true, groups: groups.map(function(g){ var s = riskStats_(g, offers, units); delete s.latest; g.stats = s; return g; }),
+          offers: offers.map(function(o){ var us = units.filter(function(u){ return u.offer === o.id; });
+            o.passed = us.filter(function(u){ return u.result === "Pass"; }).length; o.failed = us.filter(function(u){ return u.result === "Fail"; }).length;
+            o.pending = us.length - o.passed - o.failed; return o; })};
+}
+function riskCreateGroup(d){ var lk = LockService.getScriptLock(); lk.waitLock(20000); try{ return riskCreateGroupLocked_(d); } finally { lk.releaseLock(); } }
+function riskCreateGroupLocked_(d){
+  var names = (Array.isArray(d.batches) ? d.batches : []).map(String).filter(String);
+  if(!names.length) return {ok:false, error:"Choose the batches to put under 100% rescreening."};
+  var bsh = getOrCreateSheet("Batches", []); ensureStageHeaders_(bsh);
+  if(bsh.getRange(1, COL_RISK).getValue() === "") bsh.getRange(1, COL_RISK).setValue("RiskGroup");
+  var v = bsh.getDataRange().getValues(), total = 0, model = "", seen = {};
+  for(var i = 1; i < v.length; i++){
+    var b = String(v[i][0]); if(names.indexOf(b) < 0) continue;
+    if(riskGroupOf_(v[i])) return {ok:false, error:b + " is already in " + riskGroupOf_(v[i]) + "."};
+    if(!seen[b]){ seen[b] = 1; total += Number(v[i][9]) || 0; }
+    var m = String(v[i][11]); if(model && m !== model) return {ok:false, error:"All batches must be the same model (" + model + " and " + m + ")."}; model = m;
+  }
+  var missing = names.filter(function(n){ return !seen[n]; });
+  if(missing.length) return {ok:false, error:"Batch not found: " + missing.join(", ")};
+  var sh = riskSheets_(), groups = riskGroupsAll_(sh);
+  var id = "RG-" + ("000" + (groups.length + 1)).slice(-4);
+  var name = String(d.name || "").trim() || (model + " rescreening (" + names.join(" + ") + ")");
+  var released = 0;   // units already released through sampling stay released
+  for(var k = 1; k < v.length; k++) if(names.indexOf(String(v[k][0])) > -1) released += Number(v[k][13]) || 0;
+  var qty = Math.max(0, total - released);
+  sh.g.appendRow([id, safe_(name, 120), names.join(", "), model, qty, "Open", new Date(), d._session.name, safe_(String(d.note || ""), 500)]);
+  for(var j = 1; j < v.length; j++) if(names.indexOf(String(v[j][0])) > -1) bsh.getRange(j + 1, COL_RISK).setValue(id);
+  riskLog_(sh, id, "", "", "Created", names.join(" + ") + ": " + qty + " units to rescreen 100%" + (released ? " (" + released + " already released by sampling)" : "") + (d.note ? ". " + d.note : ""), d._session.name);
+  return {ok:true, id:id, total:qty};
+}
+function riskOffer(d){ var lk = LockService.getScriptLock(); lk.waitLock(20000); try{ return riskOfferLocked_(d); } finally { lk.releaseLock(); } }
+function riskOfferLocked_(d){
+  var sh = riskSheets_(), g = riskGroupsAll_(sh).filter(function(x){ return x.id === String(d.group); })[0];
+  if(!g) return {ok:false, error:"Risk group not found."};
+  if(g.status !== "Open") return {ok:false, error:g.id + " is closed."};
+  var spec = findModel_(g.model); if(!spec) return {ok:false, error:"Model " + g.model + " is not in Models."};
+  var months = riskMonths_(g.batches);
+  var raw = (Array.isArray(d.serials) ? d.serials : String(d.serials || "").split(/[\s,;]+/)).map(normSerial_).filter(String);
+  if(!raw.length) return {ok:false, error:"Paste or scan the serial numbers offered."};
+  var dup = {}, list = [];
+  for(var i = 0; i < raw.length; i++){
+    var se = serialFormatError_(raw[i], spec.code, months);
+    if(se) return {ok:false, error:raw[i] + ": " + se};
+    if(dup[raw[i]]) return {ok:false, error:raw[i] + " is in the list twice."};
+    dup[raw[i]] = 1; list.push(raw[i]);
+  }
+  var offers = riskOffersAll_(sh), units = riskUnitsAll_(sh), st = riskStats_(g, offers, units);
+  var bad = list.filter(function(s){ var u = st.latest[s]; return u && u.result !== "Fail"; });
+  if(bad.length){ var u0 = st.latest[bad[0]]; return {ok:false, error:bad.length + " serial(s) already " + (u0.result === "Pass" ? "passed" : "waiting for inspection") + ", e.g. " + bad[0] + " (" + u0.offer + "). Remove them and offer again."}; }
+  if(st.passed + st.pending + list.length > g.total) return {ok:false, error:"This offer would take the group past its " + g.total + " units (" + st.passed + " passed, " + st.pending + " waiting). Check the list."};
+  var re = list.filter(function(s){ return st.latest[s]; }).length;
+  var id = "RO-" + ("000" + (offers.length + 1)).slice(-4), now = new Date();
+  sh.o.appendRow([id, g.id, now, list.length, d._session.name, safe_(String(d.note || ""), 500), "Open", "", ""]);
+  sh.u.getRange(sh.u.getLastRow() + 1, 1, list.length, RU_HDR.length).setValues(list.map(function(s){ return [id, g.id, "'" + s, "Pending", "", "", "", "", "", "", "", "", "", 0]; }));
+  riskLog_(sh, g.id, id, "", "Offered", list.length + " units offered" + (re ? " (" + re + " offered again after an earlier fail)" : "") + (d.note ? ". " + d.note : ""), d._session.name);
+  return {ok:true, id:id, units:list.length, reoffered:re, group:g.id, groupName:g.name};
+}
+function riskUnits(d){
+  var sh = riskSheets_(), oid = String(d.offer || "");
+  var o = riskOffersAll_(sh).filter(function(x){ return x.id === oid; })[0];
+  if(!o) return {ok:false, error:"Offer not found."};
+  var g = riskGroupsAll_(sh).filter(function(x){ return x.id === o.group; })[0];
+  var spec = findModel_(g.model) || {};
+  return {ok:true, offer:o, group:g, spec:{name:spec.name, maxD:spec.maxD, smallD:spec.smallD, maxN:spec.maxN, minDS:spec.minDS, nA:spec.nA, nB:spec.nB, nAB:spec.nAB},
+          units: riskUnitsAll_(sh).filter(function(u){ return u.offer === oid; }).map(function(u){ delete u.row; return u; })};
+}
+function riskInspect(d){ var lk = LockService.getScriptLock(); lk.waitLock(20000); try{ return riskInspectLocked_(d); } finally { lk.releaseLock(); } }
+function riskInspectLocked_(d){
+  var sh = riskSheets_(), oid = String(d.offer || ""), serial = normSerial_(d.serial);
+  var o = riskOffersAll_(sh).filter(function(x){ return x.id === oid; })[0];
+  if(!o) return {ok:false, error:"Offer not found."};
+  if(o.status !== "Open") return {ok:false, error:oid + " is closed. Its results can no longer change."};
+  var u = riskUnitsAll_(sh).filter(function(x){ return x.offer === oid && x.serial === serial; })[0];
+  if(!u) return {ok:false, error:serial + " is not in " + oid + "."};
+  var g = riskGroupsAll_(sh).filter(function(x){ return x.id === o.group; })[0];
+  var spec = findModel_(g.model); if(!spec) return {ok:false, error:"Model " + g.model + " is not in Models."};
+  var pf = function(v){ return String(v) === "Fail" ? "Fail" : "Pass"; };
+  var unit = {aes:pf(d.aes), general:pf(d.general), func:pf(d.func), screen:pf(d.screen), bdIn:d.bdIn || {noDot:true}};
+  var j = judgeSample_(unit, spec);
+  if(j.incomplete) return {ok:false, error:"Black dot entry is not complete: " + j.reason};
+  var remark = safe_(String(d.remark || "").trim(), 300);
+  if(j.result === "Fail" && !remark) return {ok:false, error:"Write what failed in the note before saving a failed unit."};
+  var edit = u.result !== "Pending";
+  var who = d._session.name, now = new Date();
+  sh.u.getRange(u.row, 4, 1, 11).setValues([[j.result, unit.aes, unit.general, unit.func, unit.screen, j.bdText, remark, who, now, JSON.stringify(unit.bdIn).slice(0, 300), u.edits + (edit ? 1 : 0)]]);
+  if(edit) riskLog_(sh, g.id, oid, serial, "Changed", u.result + " → " + j.result + (remark ? ": " + remark : ""), who);
+  else if(j.result === "Fail") riskLog_(sh, g.id, oid, serial, "Fail", remark + (j.bdText ? " · " + j.bdText : ""), who);
+  return {ok:true, serial:serial, result:j.result, bd:j.bdText, remark:remark, by:who, time:now.getTime(), edited:edit};
+}
+function riskCloseOffer(d){ var lk = LockService.getScriptLock(); lk.waitLock(20000); try{ return riskCloseOfferLocked_(d); } finally { lk.releaseLock(); } }
+function riskCloseOfferLocked_(d){
+  var sh = riskSheets_(), oid = String(d.offer || "");
+  var oi = riskOffersAll_(sh).map(function(x){ return x.id; }).indexOf(oid);
+  if(oi < 0) return {ok:false, error:"Offer not found."};
+  var o = riskOffersAll_(sh)[oi];
+  if(o.status !== "Open") return {ok:false, error:oid + " is already closed."};
+  var us = riskUnitsAll_(sh).filter(function(u){ return u.offer === oid; });
+  var pend = us.filter(function(u){ return u.result === "Pending"; }).length;
+  if(pend) return {ok:false, error:pend + " unit(s) still waiting for inspection."};
+  var passed = us.filter(function(u){ return u.result === "Pass"; }).length, failed = us.length - passed;
+  sh.o.getRange(oi + 2, 7, 1, 3).setValues([["Closed", new Date(), d._session.name]]);
+  var g = riskGroupsAll_(sh).filter(function(x){ return x.id === o.group; })[0];
+  var st = riskStats_(g, riskOffersAll_(sh), riskUnitsAll_(sh));
+  riskLog_(sh, g.id, oid, "", "Closed", us.length + " inspected: " + passed + " passed (released), " + failed + " failed. Group: " + st.passed + " of " + g.total + " released, " + st.remaining + " remaining.", d._session.name);
+  return {ok:true, id:oid, group:g.id, groupName:g.name, units:us.length, passed:passed, failed:failed,
+          failedSerials: us.filter(function(u){ return u.result === "Fail"; }).map(function(u){ return u.serial + (u.remark ? " (" + u.remark + ")" : ""); }),
+          released:st.passed, total:g.total, remaining:st.remaining};
+}
+function riskLogFor(d){
+  var sh = riskSheets_(), gid = String(d.group || "");
+  var v = sh.l.getDataRange().getValues().slice(1).filter(function(r){ return String(r[1]) === gid; });
+  return {ok:true, log: v.slice(-300).reverse().map(function(r){ return {t:r[0] instanceof Date ? r[0].getTime() : null, offer:String(r[2]), serial:String(r[3]).replace(/^'/, ""), ev:String(r[4]), det:String(r[5]), by:String(r[6])}; })};
+}
+function riskExport(d){
+  var sh = riskSheets_(), gid = String(d.group || "");
+  var g = riskGroupsAll_(sh).filter(function(x){ return x.id === gid; })[0]; if(!g) return {ok:false, error:"Risk group not found."};
+  var offers = riskOffersAll_(sh), times = {}; offers.forEach(function(o){ times[o.id] = o.time; });
+  return {ok:true, group:g, units: riskUnitsAll_(sh).filter(function(u){ return u.group === gid; }).map(function(u){ delete u.row; u.offerTime = times[u.offer]; return u; })};
 }
