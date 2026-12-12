@@ -1751,7 +1751,7 @@ const PAGE_INFO={
   data:{t:'Data records',d:'Each serial number is recorded once. Check for older duplicates or look up any record.'},
   users:{t:'Users and access',d:'Choose which modules each person can use, set passwords, and add or remove people. Admins can use everything.'},
   faispec:{t:'FAI specification',d:'Check items and limits of the FAI report for each model. Inspections are judged against these values; changes apply to new and edited reports.'},
-  account:{t:'Change your password',d:'Use at least 8 characters. Other devices signed in to your account are signed out.'},
+  account:{t:'Change your password',d:'Use at least 10 characters. Other devices signed in to your account are signed out.'},
   reports:{t:'Reports',d:'Download every inspection record, or open the batch summary.'},
   team:{t:'Team and attendance',d:'Who is online and what they are doing, daily attendance, and all chats.'},
   notify:{t:'Notifications',d:'Updates from the portal posted to a Google Chat space, plus a daily summary.'}
@@ -2922,7 +2922,7 @@ function buildUsersCard(){
       <div class="card-sub">Add a user</div>
       <div class="form-2">
         <div class="fg"><label class="lbl" for="uUser">Username</label><input id="uUser" class="field" type="text" autocomplete="off" maxlength="32"></div>
-        <div class="fg"><label class="lbl" for="uPass">Password</label><input id="uPass" class="field" type="password" autocomplete="new-password" minlength="8"></div>
+        <div class="fg"><label class="lbl" for="uPass">Password</label><input id="uPass" class="field" type="password" autocomplete="new-password" minlength="10"></div>
         <div class="fg"><label class="lbl" for="uName">Full Name</label><input id="uName" class="field" type="text" maxlength="80"></div>
         <div class="fg"><label class="lbl" for="uRole">Role</label>
           <select id="uRole" class="field"><option value="inspector">Inspector</option><option value="admin">Admin (everything)</option></select></div>
@@ -2931,7 +2931,7 @@ function buildUsersCard(){
       ${accessBoxes('accNew',nu)}
       <button id="btnAddUser" class="btn btn-primary" style="margin-top:12px">Add User</button>
       <div id="addUserMsg" class="text-muted hidden" style="margin-top:8px;font-size:13px"></div>
-      <div class="text-muted" style="margin-top:10px;font-size:12.5px">Usernames: 3 to 32 letters, numbers, dot, dash or underscore. Passwords: at least 8 characters, stored only as a salted hash so nobody can read them, admins included. Everyone can view batches and results; modules decide what else they can do. Changes apply to people already signed in.</div>
+      <div class="text-muted" style="margin-top:10px;font-size:12.5px">Usernames: 3 to 32 letters, numbers, dot, dash or underscore. Passwords: at least 10 characters, stored only as a salted hash so nobody can read them, admins included. Everyone can view batches and results; modules decide what else they can do. Changes apply to people already signed in.</div>
     </section>`;
 }
 let notifyCfg=null;
@@ -2965,8 +2965,8 @@ async function loadNotify(){ const r=await api('getNotify'); notifyCfg=r.ok?r:{e
 function buildAccountCard(){
   return `<div class="card narrow rv" style="--i:1">
     <div class="fg"><label class="lbl" for="cpCur">Current password</label><input id="cpCur" class="field" type="password" autocomplete="current-password"></div>
-    <div class="fg"><label class="lbl" for="cpNew">New password</label><input id="cpNew" class="field" type="password" autocomplete="new-password" minlength="8"></div>
-    <div class="fg"><label class="lbl" for="cpNew2">New password again</label><input id="cpNew2" class="field" type="password" autocomplete="new-password" minlength="8"></div>
+    <div class="fg"><label class="lbl" for="cpNew">New password</label><input id="cpNew" class="field" type="password" autocomplete="new-password" minlength="10"></div>
+    <div class="fg"><label class="lbl" for="cpNew2">New password again</label><input id="cpNew2" class="field" type="password" autocomplete="new-password" minlength="10"></div>
     <button id="btnChangePw" class="btn btn-primary btn-full">Change password</button>
   </div>`;
 }
@@ -4924,7 +4924,7 @@ function bindEvents(){
     const name=document.getElementById('uName').value.trim();
     const role=document.getElementById('uRole').value;
     if(!username||!password||!name){ toast('Fill all user fields','err'); return; }
-    if(password.length<8){ toast('Password must be at least 8 characters','err'); return; }
+    if(password.length<10){ toast('Password must be at least 10 characters','err'); return; }
     bau.disabled=true;
     const r=await api('addUser',{username,password,name,role,access:role==='admin'?[]:[...document.querySelectorAll('input.accNew')].filter(x=>x.checked).map(x=>x.value)});
     bau.disabled=false;
@@ -4969,7 +4969,7 @@ function bindEvents(){
   }; });
   document.querySelectorAll('.setPwBtn').forEach(b=>{ b.onclick=async()=>{
     const ix=b.dataset.ix, u=userList[ix], f=document.getElementById('pw'+ix), pw=f.value.trim();
-    if(pw.length<8){ toast('Password must be at least 8 characters','err'); f.focus(); return; }
+    if(pw.length<10){ toast('Password must be at least 10 characters','err'); f.focus(); return; }
     b.disabled=true;
     const r=await api('resetPassword',{username:u.username,password:pw});
     b.disabled=false;
@@ -4985,7 +4985,7 @@ function bindEvents(){
   if(bcp) bcp.onclick=async()=>{
     const cur=document.getElementById('cpCur').value.trim(), n1=document.getElementById('cpNew').value.trim(), n2=document.getElementById('cpNew2').value.trim();
     if(!cur||!n1){ toast('Fill in all fields','err'); return; }
-    if(n1.length<8){ toast('New password must be at least 8 characters','err'); return; }
+    if(n1.length<10){ toast('New password must be at least 10 characters','err'); return; }
     if(n1!==n2){ toast('The two new passwords do not match','err'); return; }
     bcp.disabled=true;
     const r=await api('changePassword',{currentPassword:cur,newPassword:n1});
